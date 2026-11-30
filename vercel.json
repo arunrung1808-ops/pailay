@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    { "source": "/expense", "destination": "/expense/", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/expense/", "destination": "https://pailay-admin-web.vercel.app/" },
+    { "source": "/expense/:path*", "destination": "https://pailay-admin-web.vercel.app/:path*" }
+  ]
+}

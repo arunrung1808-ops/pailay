@@ -1,0 +1,88 @@
+/* expense.js — เมนู "รายจ่าย / ค่าแรง" (ระบบงานแอดมิน ../pailay-admin) · ของเรา · 30 พ.ย. 2569
+ * เปิดระบบแอดมินเต็มจอซ้อนในเว็บจอง: กรอบ iframe → /expense/ (vercel.json rewrite → pailay-admin-web.vercel.app = โดเมนเดียวกัน)
+ * - ล็อกอินด้วย PIN ระบบแอดมินในกรอบ (token เก็บในเครื่อง 24 ชม.) · ไม่ส่งข้อมูลอะไรผ่านหลังบ้านระบบจอง
+ * - ปุ่ม ✕ = ซ่อนกรอบ ไม่ปิดทิ้ง → รายการที่กำลังบันทึกเบื้องหลังทำต่อจนเสร็จ เปิดกลับมาอยู่หน้าเดิม
+ * - ไม่ผ่าน showhidepage/getdata ของ script.js (หน้าเว็บจองที่เปิดอยู่ไม่ถูกซ่อน ไม่โหลดข้อมูลใหม่)
+ * - ปุ่มย้อนของเครื่อง: ย้อนในหน้าแอดมินก่อน สุดหน้าแรกแล้วจึงปิดกรอบ (ไม่หลุดออกจากเว็บจอง)
+ * ถอด = ลบ <script src="expense.js"> ใน index.html (+ vercel.json ถ้าไม่ใช้แล้ว) */
+(function () {
+    'use strict';
+    if (!window.jQuery) return;
+    var $ = window.jQuery, T = '.plexpense', SRC = '/expense/', $box = null, frame = null;
+
+    var CSS = '#plExpense{position:fixed;inset:0;z-index:2000;display:none;flex-direction:column;background:var(--pl-bg,#f3f8fd)}' +
+        '#plExpense.show{display:flex}' +
+        '#plExpense .pe-bar{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px 14px;background:var(--pl-navy,#0a3a68);color:#fff}' +
+        '#plExpense .pe-bar b{flex:1;font-weight:600}' +
+        '#plExpense .pe-x{width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:20px;line-height:1}' +
+        '#plExpense iframe{flex:1;width:100%;border:0;background:#fff}';
+
+    function pending() { try { return (frame && frame.contentWindow && frame.contentWindow.adminPending) ? frame.contentWindow.adminPending() : 0; } catch (e) { return 0; } }
+    function isOpen() { return !!($box && $box.hasClass('show')); }
+
+    function build() {
+        if ($box) return;
+        $('<style>').text(CSS).appendTo('head');
+        $box = $('<div id="plExpense" role="dialog" aria-modal="true" aria-label="รายจ่าย / ค่าแรง"><div class="pe-bar"><b>รายจ่าย / ค่าแรง</b><button type="button" class="pe-x" aria-label="ปิด กลับเว็บจอง">✕</button></div></div>').appendTo('body');
+        $box.on('click', '.pe-x', hide);
+    }
+    function open() {
+        build();
+        if (!frame) { // สร้างครั้งแรกตอนกดเมนู (ไม่โหลดล่วงหน้า) แล้วเก็บไว้ตลอด
+            frame = document.createElement('iframe');
+            frame.src = SRC; frame.title = 'ระบบงานแอดมิน — รายจ่าย / ค่าแรง';
+            frame.setAttribute('allow', 'camera');
+            $box[0].appendChild(frame);
+        }
+        $box.addClass('show');
+        document.body.style.overflow = 'hidden';
+        // ดัน history 1 ขั้น ให้ปุ่มย้อนของเครื่องปิดกรอบแทนการออกจากเว็บจอง (เปิดซ้ำไม่ดันเพิ่ม)
+        if (!(history.state && history.state.plexp)) { try { history.pushState({ plexp: 1 }, ''); } catch (e) { } }
+        var c = document.querySelector('.navbar-collapse.show');
+        if (c && window.bootstrap) bootstrap.Collapse.getOrCreateInstance(c).hide();
+        if ($('.pl-sheet').length) $('.pl-sheet').removeClass('show');
+    }
+    function hide() {
+        if (!isOpen()) return;
+        var n = pending();
+        $box.removeClass('show');
+        document.body.style.overflow = '';
+        if (n && window.Swal) Swal.fire({ icon: 'info', title: 'ยังบันทึกไม่เสร็จ ' + n + ' รายการ', text: 'ระบบบันทึกต่อเบื้องหลังได้ — อย่าปิดหรือรีเฟรชหน้าเว็บจนกว่าจะเสร็จ ดูสถานะได้ที่เมนู รายจ่าย / ค่าแรง', confirmButtonText: 'เข้าใจแล้ว' });
+    }
+
+    // ปุ่มย้อนของเครื่อง: ขั้นของหน้าแอดมิน (ในกรอบ) ย้อนก่อน → ถึงขั้นที่ดันไว้ = ปิดกรอบ
+    window.addEventListener('popstate', function () { if (isOpen()) hide(); });
+    // ออกจากเว็บจอง/รีเฟรชขณะยังบันทึกไม่เสร็จ → เบราว์เซอร์ถามยืนยัน
+    window.addEventListener('beforeunload', function (e) { if (pending()) { e.preventDefault(); e.returnValue = ''; return ''; } });
+
+    /* ---------- เมนู ---------- */
+    function ensure() {
+        var $ul = $('nav.navbar .navbar-nav').first();
+        if (!$ul.length || $ul.find('[data-target="' + T + '"]').length) return;
+        // class navigate-button = ให้ขึ้นในแผ่น "เมนูทั้งหมด" ของมือถือ (ui.js) · คลิกถูกดักก่อนถึง script.js (ดูด้านล่าง)
+        var $li = $('<li class="nav-item"><a class="nav-link navigate-button" href="#" data-target="' + T + '"><i class="bi bi-wallet2 pl-ni"></i>รายจ่าย / ค่าแรง</a></li>');
+        var $pos = $ul.find('[data-target=".posorders"]').closest('li');
+        if ($pos.length) $pos.after($li); else $ul.append($li);
+    }
+    // คลิกจากแถบเมนู: ดักแบบ capture ก่อน handler .navigate-button ของ script.js (ซึ่งจะซ่อนหน้าปัจจุบัน + getdata)
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('[data-target="' + T + '"]');
+        if (!a) return;
+        e.preventDefault(); e.stopPropagation();
+        open();
+    }, true);
+    // ปุ่มในแผ่นเมนูมือถือ (ui.js go → jQuery trigger → script.js → showhidepage) → เปิดกรอบแทนการสลับหน้า
+    var prev = window.showhidepage;
+    if (typeof prev === 'function') {
+        window.showhidepage = function (sel) {
+            if (/\.plexpense\b/.test(String(sel))) { open(); return; }
+            return prev.apply(this, arguments);
+        };
+    }
+    // ไอคอนในแผ่นเมนูมือถือ (ui.js ไม่รู้จัก .plexpense → แสดงจุด)
+    document.addEventListener('click', function (e) {
+        if (!(e.target.closest && e.target.closest('[data-sheet="menu"]'))) return;
+        setTimeout(function () { $('.pl-sheet-p button[data-go="' + T + '"] i').attr('class', 'bi bi-wallet2'); }, 0);
+    });
+    $(function () { ensure(); new MutationObserver(ensure).observe(document.body, { childList: true, subtree: false }); });
+})();
