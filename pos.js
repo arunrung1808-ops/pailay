@@ -165,8 +165,8 @@
             if ($co.length) $co.after($a); else $ul.append($a);
         }
         if (!$('main.posorders').length) {
-            $('main.plhome').first().after('<main class="posorders mt-5" style="display:none"><div class="container"><div class="po-top"><h5>ออเดอร์อาหาร</h5><span class="po-upd"></span><button class="po-new" type="button"><i class="bi bi-plus-lg"></i> คีย์ออเดอร์แทนลูกค้า</button></div><div class="po-tabs"></div><div class="po-list"><div class="po-empty">กำลังโหลด…</div></div></div></main>');
-            if (!$('main.posorders').length) $('body').append('<main class="posorders mt-5" style="display:none"><div class="container"><div class="po-top"><h5>ออเดอร์อาหาร</h5><span class="po-upd"></span><button class="po-new" type="button"><i class="bi bi-plus-lg"></i> คีย์ออเดอร์แทนลูกค้า</button></div><div class="po-tabs"></div><div class="po-list"></div></div></main>');
+            $('main.plhome').first().after('<main class="posorders mt-5" style="display:none"><div class="container"><div class="po-top"><h5>ออเดอร์อาหาร</h5><span class="po-upd"></span><button class="po-new" type="button"><i class="bi bi-plus-lg"></i> คีย์ออเดอร์แทนลูกค้า</button><button class="po-tool po-avail" type="button">เมนูหมด</button><button class="po-tool po-rep" type="button">สรุปยอด</button></div><div class="po-tabs"></div><div class="po-list"><div class="po-empty">กำลังโหลด…</div></div></div></main>');
+            if (!$('main.posorders').length) $('body').append('<main class="posorders mt-5" style="display:none"><div class="container"><div class="po-top"><h5>ออเดอร์อาหาร</h5><span class="po-upd"></span><button class="po-new" type="button"><i class="bi bi-plus-lg"></i> คีย์ออเดอร์แทนลูกค้า</button><button class="po-tool po-avail" type="button">เมนูหมด</button><button class="po-tool po-rep" type="button">สรุปยอด</button></div><div class="po-tabs"></div><div class="po-list"></div></div></main>');
         }
     }
     function onShow() {
@@ -245,8 +245,66 @@
             entryRender();
         }).catch(function (e) { Swal.fire({ icon: 'error', title: 'เปิดฟอร์มไม่ได้', text: e.message }); });
     }
+    /* ---------- เฟส 4: เมนูหมด + สรุปยอดขาย ---------- */
+    function openAvail() {
+        call('posact', { act: 'avail', body: '{}' }).then(function (r) {
+            if (r.status !== 'success') return Swal.fire({ icon: 'error', title: 'โหลดเมนูไม่ได้', text: r.message || '' });
+            AV = r.data; $('.po-modal').remove();
+            $('body').append('<div class="po-modal"><div class="po-sheet"><div class="pe-head"><b>เมนูหมด / พร้อมขาย</b><button type="button" class="pe-x">✕</button></div><div class="pe-body"><input class="av-search" placeholder="ค้นหาเมนู…"><label class="av-only"><input type="checkbox" class="av-soldonly"> แสดงเฉพาะที่หมด</label><div class="av-list"></div></div></div></div>');
+            availRender();
+        });
+    }
+    var AV = null;
+    function availRender() {
+        var q = norm($('.av-search').val()), only = $('.av-soldonly').is(':checked'), cats = {};
+        (AV.categories || []).forEach(function (c) { cats[c.id] = nm(c.name); });
+        var html = (AV.items || []).filter(function (i) { return (!q || norm(nm(i.name)).indexOf(q) !== -1) && (!only || !i.available); }).slice(0, 150).map(function (i) {
+            return '<div class="av-row' + (i.available ? '' : ' av-off') + '"><span>' + esc(nm(i.name)) + '<small>' + esc(cats[i.categoryId] || '') + '</small></span><button type="button" class="av-tg" data-id="' + esc(i.id) + '">' + (i.available ? 'พร้อมขาย' : 'หมด') + '</button></div>';
+        }).join('') || '<div class="po-empty">ไม่พบเมนู</div>';
+        $('.av-list').html(html);
+    }
+    function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function openReport(from, to) {
+        var t = new Date(), f = from || ymd(t), e = to || ymd(t);
+        $('.po-modal').remove();
+        $('body').append('<div class="po-modal"><div class="po-sheet"><div class="pe-head"><b>สรุปยอดขายอาหาร</b><button type="button" class="pe-x">✕</button></div><div class="pe-body"><div class="rp-quick"><button type="button" data-d="0">วันนี้</button><button type="button" data-d="6">7 วัน</button><button type="button" data-d="m">เดือนนี้</button></div><div class="pe-row"><input type="date" class="rp-from" value="' + f + '"><input type="date" class="rp-to" value="' + e + '"><button type="button" class="po-btn po-pri rp-go">ดูยอด</button></div><div class="rp-out"><div class="po-empty">กำลังโหลด…</div></div></div></div></div>');
+        call('posact', { act: 'report', body: JSON.stringify({ from: f, to: e }) }).then(function (r) {
+            if (r.status !== 'success') return $('.rp-out').html('<div class="po-empty po-err">' + esc(r.message || 'โหลดไม่ได้') + '</div>');
+            var d = r.data, s = d.summary || {};
+            var top = (d.byItem || []).slice(0, 10).map(function (i) { return '<tr><td>' + esc(i.name) + '</td><td>' + money(i.qty) + '</td><td>฿' + money(i.revenue) + '</td></tr>'; }).join('');
+            var cat = (d.byCategory || []).map(function (i) { return '<tr><td>' + esc(i.name) + '</td><td>' + money(i.qty) + '</td><td>฿' + money(i.revenue) + '</td></tr>'; }).join('');
+            var day = (d.byDay || []).map(function (i) { return '<tr><td>' + esc(i.day) + '</td><td>' + money(i.orders) + '</td><td>฿' + money(i.revenue) + '</td></tr>'; }).join('');
+            $('.rp-out').html('<div class="rp-kpi"><div><small>ยอดรวม</small><b>฿' + money(s.revenue) + '</b></div><div><small>ออเดอร์</small><b>' + money(s.orders) + '</b></div><div><small>จำนวนจาน</small><b>' + money(s.itemsSold) + '</b></div><div><small>เฉลี่ย/ออเดอร์</small><b>฿' + money(s.averageOrder) + '</b></div></div>' +
+                '<div class="rp-note">นับทุกออเดอร์ที่ไม่ถูกยกเลิก (รวมที่ยังไม่ชำระ) · ข้อมูลจากชีท POS อาจช้ากว่าจริงไม่กี่นาที</div>' +
+                (top ? '<h6>เมนูขายดี</h6><table class="rp-tb"><tr><th>เมนู</th><th>จาน</th><th>ยอด</th></tr>' + top + '</table>' : '') +
+                (cat ? '<h6>ตามหมวด</h6><table class="rp-tb"><tr><th>หมวด</th><th>จาน</th><th>ยอด</th></tr>' + cat + '</table>' : '') +
+                (day ? '<h6>รายวัน</h6><table class="rp-tb"><tr><th>วัน</th><th>ออเดอร์</th><th>ยอด</th></tr>' + day + '</table>' : ''));
+        }).catch(function () { $('.rp-out').html('<div class="po-empty po-err">ติดต่อหลังบ้านไม่ได้</div>'); });
+    }
+    function bindExtra() {
+        var d = $(document);
+        d.on('click', 'main.posorders .po-avail', openAvail);
+        d.on('click', 'main.posorders .po-rep', function () { openReport(); });
+        d.on('input', '.av-search', availRender);
+        d.on('change', '.av-soldonly', availRender);
+        d.on('click', '.av-tg', function () {
+            var $b = $(this), id = $b.data('id'), it = (AV.items || []).filter(function (i) { return i.id === id; })[0], next = !it.available;
+            $b.prop('disabled', true);
+            call('posact', { act: 'setavail', body: JSON.stringify({ id: id, available: next }) }).then(function (r) {
+                if (r.status !== 'success') { $b.prop('disabled', false); return Swal.fire({ icon: 'error', title: 'ไม่สำเร็จ', text: r.message || '' }); }
+                it.available = next; MENU = null; availRender();
+            }).catch(function () { $b.prop('disabled', false); Swal.fire({ icon: 'error', title: 'ติดต่อหลังบ้านไม่ได้' }); });
+        });
+        d.on('click', '.rp-quick button', function () {
+            var k = $(this).data('d'), t = new Date(), f = new Date();
+            if (k === 'm') f = new Date(t.getFullYear(), t.getMonth(), 1); else f.setDate(t.getDate() - Number(k));
+            openReport(ymd(f), ymd(t));
+        });
+        d.on('click', '.rp-go', function () { openReport($('.rp-from').val(), $('.rp-to').val()); });
+    }
     function bindEntry() {
         var d = $(document);
+        bindExtra();
         d.on('click', 'main.posorders .po-new', openEntry);
         d.on('click', '.po-modal .pe-x', function () { $('.po-modal').remove(); ENTRY = null; });
         d.on('click', '.po-modal .pe-parse', function () {
@@ -286,6 +344,8 @@
     }
 
     /* ---------- ข้อมูลจำลอง (?pos_demo=1) ---------- */
+    var DEMO_AV = { categories: [{ id: 'c1', name: { th: 'อาหารจานเดียว' } }], items: [{ id: 'a', categoryId: 'c1', name: { th: 'ผัดกะเพราหมูกรอบ' }, available: true }, { id: 'b', categoryId: 'c1', name: { th: 'ต้มยำกุ้ง' }, available: false }] };
+    var DEMO_REP = { summary: { revenue: 12450, orders: 18, itemsSold: 52, averageOrder: 692 }, byItem: [{ name: 'ผัดกะเพรา', qty: 14, revenue: 1680 }, { name: 'ต้มยำกุ้ง', qty: 6, revenue: 2040 }], byCategory: [{ name: 'อาหารจานเดียว', qty: 30, revenue: 4800 }], byDay: [{ day: '2026-11-29', orders: 9, revenue: 6100 }, { day: '2026-11-30', orders: 9, revenue: 6350 }] };
     var DEMO_MENU = { tables: [{ slug: 'pailay', label: 'Pailay', villa: 'Pailay' }, { slug: 'bubble', label: 'Bubble', villa: 'Bubble sea' }],
         categories: [{ id: 'c1', name: { th: 'อาหารจานเดียว' } }, { id: 'c2', name: { th: 'ทะเล' } }],
         items: [{ id: 'a', categoryId: 'c1', name: { th: 'ผัดกะเพราหมูกรอบ' }, price: 120, optionGroups: [{ id: 'g1', name: { th: 'ไข่' }, required: true, options: [{ id: 'o1', name: { th: 'ไข่ดาว' }, priceDelta: 10 }, { id: 'o2', name: { th: 'ไม่ใส่ไข่' }, priceDelta: 0 }] }] },
@@ -293,6 +353,9 @@
     function demo(opt, data) {
         if (opt === 'posact') {
             var b = JSON.parse((data && data.body) || '{}');
+            if (data.act === 'avail') return { status: 'success', data: DEMO_AV };
+            if (data.act === 'setavail') return { status: 'success', data: {} };
+            if (data.act === 'report') return { status: 'success', data: DEMO_REP };
             if (data.act === 'menu') return { status: 'success', data: DEMO_MENU };
             if (data.act === 'place') { console.log('PLACE', b); return { status: 'success', data: { order: { id: 'demo' } } }; }
             return { status: 'success', data: {} };
