@@ -1,6 +1,8 @@
 /* expense.js — เมนู "รายจ่าย / ค่าแรง" (ระบบงานแอดมิน ../pailay-admin) · ของเรา · 30 พ.ย. 2569
  * เปิดระบบแอดมินเต็มจอซ้อนในเว็บจอง: กรอบ iframe → /expense/ (vercel.json rewrite → pailay-admin-web.vercel.app = โดเมนเดียวกัน)
- * - ล็อกอินด้วย PIN ระบบแอดมินในกรอบ (token เก็บในเครื่อง 24 ชม.) · ไม่ส่งข้อมูลอะไรผ่านหลังบ้านระบบจอง
+ * - ล็อกอินครั้งเดียว: เข้าเว็บจองด้วย PIN สำเร็จ → ใช้ PIN เดียวกันล็อกอินระบบแอดมินเบื้องหลัง (ถ้า PIN สองระบบตรงกัน)
+ *   ไม่ตรง/เข้าด้วยชื่อผู้ใช้ → ถาม PIN แอดมินในกรอบเหมือนเดิม · token แอดมินอยู่ 7 วันนับจากครั้งล่าสุดที่เปิด
+ *   PIN ส่งตรงไปหลังบ้านแอดมินเท่านั้น ไม่เก็บไว้ ไม่ผ่านหลังบ้านระบบจอง
  * - ปุ่ม ✕ = ซ่อนกรอบ ไม่ปิดทิ้ง → รายการที่กำลังบันทึกเบื้องหลังทำต่อจนเสร็จ เปิดกลับมาอยู่หน้าเดิม
  * - ไม่ผ่าน showhidepage/getdata ของ script.js (หน้าเว็บจองที่เปิดอยู่ไม่ถูกซ่อน ไม่โหลดข้อมูลใหม่)
  * - ปุ่มย้อนของเครื่อง: ย้อนในหน้าแอดมินก่อน สุดหน้าแรกแล้วจึงปิดกรอบ (ไม่หลุดออกจากเว็บจอง)
@@ -49,6 +51,44 @@
         document.body.style.overflow = '';
         if (n && window.Swal) Swal.fire({ icon: 'info', title: 'ยังบันทึกไม่เสร็จ ' + n + ' รายการ', text: 'ระบบบันทึกต่อเบื้องหลังได้ — อย่าปิดหรือรีเฟรชหน้าเว็บจนกว่าจะเสร็จ ดูสถานะได้ที่เมนู รายจ่าย / ค่าแรง', confirmButtonText: 'เข้าใจแล้ว' });
     }
+
+    /* ---------- ล็อกอินครั้งเดียว ---------- */
+    // ui.js ส่ง opt=loginpin ผ่าน fetch → ดักผลตรงนี้ (ไม่แก้ ui.js) · สำเร็จแล้วค่อยลอง PIN เดียวกันกับระบบแอดมิน
+    var SKIP = 'adm_sso_skip'; // PIN ไม่ตรงกัน → ไม่ลองซ้ำจนกว่าจะออกจากระบบเว็บจอง (ไม่ให้นับผิดสะสมจนโดนล็อก)
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+    function adminTokenOk() { // token ของระบบแอดมิน (คีย์ tok) ยังไม่หมดอายุ
+        var t = lsGet('tok'); if (!t) return false;
+        try { var p = JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); return p.x * 1000 > Date.now() + 60000; } catch (e) { return false; }
+    }
+    function adminApi() { // ลิงก์หลังบ้านแอดมินจาก config.js ของระบบแอดมินเอง (ที่เดียว ไม่ซ้ำ)
+        return fetch(SRC + 'config.js', { cache: 'no-store' }).then(function (r) { return r.text(); })
+            .then(function (s) { var m = /ADMIN_API\s*=\s*'([^']+)'/.exec(s); if (!m) throw new Error('no ADMIN_API'); return m[1]; });
+    }
+    function adminSso(pin) {
+        if (adminTokenOk() || lsGet(SKIP)) return;
+        var dev = lsGet('dev'); if (!dev) { dev = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); lsSet('dev', dev); }
+        adminApi().then(function (url) {
+            return fetchRaw(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'api', fn: 'apiLogin', args: [pin, dev] }) });
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.ok && res.data && res.data.token) {
+                lsSet('tok', res.data.token);
+                if (frame && !pending()) try { frame.contentWindow.location.reload(); } catch (e) { } // กรอบเปิดค้างหน้าใส่ PIN อยู่ → โหลดใหม่ให้เข้าเลย
+            } else if (res && res.code === 'BAD_PIN') lsSet(SKIP, '1');
+        }).catch(function () { });
+    }
+    var fetchRaw = window.fetch.bind(window);
+    window.fetch = function (url, opts) {
+        var p = fetchRaw.apply(window, arguments);
+        try {
+            var b = opts && opts.body;
+            if (b && typeof b.get === 'function' && b.get('opt') === 'loginpin') {
+                var pin = String(b.get('pin') || '');
+                p.then(function (r) { return r.clone().json(); }).then(function (res) { if (res && res.status === 'success') adminSso(pin); }).catch(function () { });
+            }
+        } catch (e) { }
+        return p;
+    };
 
     // ปุ่มย้อนของเครื่อง: ขั้นของหน้าแอดมิน (ในกรอบ) ย้อนก่อน → ถึงขั้นที่ดันไว้ = ปิดกรอบ
     window.addEventListener('popstate', function () { if (isOpen()) hide(); });
