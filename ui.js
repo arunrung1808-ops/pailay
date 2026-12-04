@@ -150,7 +150,6 @@
             '<div class="plh-card plh-stat" data-go=".cardwait"><div class="l">รอยอดบัตรเครดิต</div><div class="n">' + (cardCache.n == null ? '–' : cardCache.n) + '</div><div class="l">' + (cardCache.n ? '฿' + money(cardCache.sum) : 'ไม่มีรายการ') + '</div></div></div>';
         h += '<div class="plh-card plh-qa">' +
             '<button data-go=".listpoolvilla"><span><i class="bi bi-journal-plus"></i></span>ลงใบจอง</button>' +
-            '<button data-act="group"><span><i class="bi bi-houses"></i></span>หลายหลัง</button>' +
             '<button data-go=".quotation"><span><i class="bi bi-file-earmark-text"></i></span>ใบเสนอราคา</button>' +
             '<button data-go=".revenuelist"><span><i class="bi bi-cash-coin"></i></span>ค้างชำระ</button>' +
             '<button data-go=".checkin"><span><i class="bi bi-box-arrow-in-right"></i></span>Check In</button>' +
