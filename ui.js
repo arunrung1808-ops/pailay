@@ -33,7 +33,7 @@
     var ICONS = {
         '.plhome': 'bi-grid-1x2', '.listpoolvilla': 'bi-journal-plus', '.quotation': 'bi-file-earmark-text', '.revenuelist': 'bi-cash-coin',
         '.otalist': 'bi-globe2', '.checkin': 'bi-box-arrow-in-right', '.staying': 'bi-moon-stars', '.checkout': 'bi-box-arrow-right',
-        '.postponed': 'bi-pause-circle', '.houseoutsidelist': 'bi-signpost-2', '.cardwait': 'bi-credit-card'
+        '.postponed': 'bi-pause-circle', '.houseoutsidelist': 'bi-signpost-2', '.cardwait': 'bi-credit-card', '.posorders': 'bi-egg-fried'
     };
     function navLink(target) { return $('nav.navbar .navigate-button[data-target="' + target + '"]').first(); }
     function go(target) { var $a = navLink(target); if ($a.length) $a.trigger('click'); else showhidepage(target + ', nav'); closeSheet(); }
@@ -69,12 +69,19 @@
         var $p = $('.pl-sheet-p'), h = '<div class="pl-grab"></div>';
         if (kind === 'menu') {
             h += '<div class="fw-semibold mb-2">เมนูทั้งหมด</div><div class="pl-mgrid">';
+            // 4 ธ.ค. 2569 (เจ้าของ): เรียงเมนูตามลำดับที่กำหนด · Check In แสดงเป็น "ใบจอง" · เอา "จองหลายหลัง" ออก (รวมอยู่ในลงบันทึกการจอง) · ออเดอร์อาหารมีไอคอนอาหาร
+            var ORDER = ['.plhome', '.listpoolvilla', '.quotation', '.checkin', '.staying', '.checkout', '.plexpense', '.revenuelist', '.otalist', '.cardwait', '.postponed', '.houseoutsidelist', '.posorders'];
+            var items = [];
             $('nav.navbar .navbar-nav .nav-link.navigate-button').each(function () {
                 var $a = $(this), t = $a.data('target'), txt = $a.clone().children().remove().end().text().trim();
-                var b = $a.find('.pl-badge').text();
-                h += '<button data-go="' + esc(t) + '"><i class="bi ' + (ICONS[t] || 'bi-dot') + '"></i>' + esc(txt) + (b ? '<span class="pl-badge">' + esc(b) + '</span>' : '') + '</button>';
+                if (t === '.checkin') txt = 'ใบจอง';
+                items.push({ t: t, txt: txt, b: $a.find('.pl-badge').text() });
             });
-            h += '<button data-act="group"><i class="bi bi-houses"></i>จองหลายหลัง</button></div>';
+            var rank = function (t) { var i = ORDER.indexOf(t); return i < 0 ? 99 : i; };
+            items.map(function (x, i) { x.i = i; return x; }).sort(function (x, y) { return rank(x.t) - rank(y.t) || x.i - y.i; }).forEach(function (x) {
+                h += '<button data-go="' + esc(x.t) + '"><i class="bi ' + (ICONS[x.t] || 'bi-dot') + '"></i>' + esc(x.txt) + (x.b ? '<span class="pl-badge">' + esc(x.b) + '</span>' : '') + '</button>';
+            });
+            h += '</div>';
         } else {
             var name = localStorage.getItem('name') || '-', rank = localStorage.getItem('values') || '', pic = localStorage.getItem('profile') || '';
             h += '<div class="pl-me">' + (pic ? '<img src="' + esc(pic) + '" alt="">' : '<div class="pl-av">' + esc(name.charAt(0)) + '</div>') + '<div><b>' + esc(name) + '</b><div class="small text-muted">' + esc(rank) + '</div></div></div>' +
