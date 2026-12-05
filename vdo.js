@@ -45,6 +45,10 @@
         '.vq-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.vq-chip{border:1px solid var(--pl-line);background:var(--pl-card,#fff);border-radius:20px;padding:6px 12px;font-size:13.5px;color:var(--pl-text)}.vq-chip.on{background:var(--pl-blue);border-color:var(--pl-blue);color:#fff}' +
         '.vq-g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.vq-err{color:var(--pl-bad);font-size:14px;margin-top:10px;font-weight:600}.vq-hint{font-size:12.5px;color:var(--pl-muted);margin-top:10px}' +
         '.vq-detail table{width:100%}.vq-detail td{padding:7px 0;border-bottom:1px solid var(--pl-line);font-size:14.5px}.vq-detail td:first-child{color:var(--pl-muted);width:40%}' +
+        '.vq-out{display:grid;grid-template-columns:1fr 1fr;gap:10px}.vq-out button{border:2px solid var(--pl-line);background:var(--pl-card,#fff);border-radius:14px;padding:14px 8px;font-size:16px;font-weight:700;color:var(--pl-text)}' +
+        '.vq-out button.on[data-out="จอง"]{background:#dcf5e3;border-color:#16a34a;color:#15803d}.vq-out button.on[data-out="ไม่จอง"]{background:#fde8e8;border-color:var(--pl-bad);color:var(--pl-bad)}' +
+        '.vq-tag.no{background:#fde8e8;color:var(--pl-bad)}.vq-tag.fu{background:#ffedd5;color:#c2410c}.vq-sec.fu{color:#c2410c;border-color:#fdba74}' +
+        '.vq-card.fu{border-color:#fdba74;border-left:5px solid #f97316;background:linear-gradient(rgba(249,115,22,.07),rgba(249,115,22,.07)),var(--pl-card,#fff)}' +
         '.vq-empty{text-align:center;color:var(--pl-muted);padding:22px 0;font-size:14px}' +
         '.plh-vdo{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;cursor:pointer}.plh-vdo i{font-size:22px;color:var(--pl-blue)}.plh-vdo .m{flex:1}.plh-vdo .m b{display:block}.plh-vdo .m span{font-size:12.5px;color:var(--pl-muted)}.plh-vdo .n{font-size:24px;font-weight:700}' +
         '.plh-vdo.late{border-color:var(--pl-bad);background:linear-gradient(rgba(229,72,77,.08),rgba(229,72,77,.08)),var(--pl-card,#fff)}.plh-vdo.late i,.plh-vdo.late .n,.plh-vdo.late .m span{color:var(--pl-bad)}';
@@ -52,21 +56,23 @@
     /* ---------- วาดหน้า ---------- */
     function tag(q) {
         if (q.status === 'ยกเลิก') return '<span class="vq-tag off">ยกเลิก</span>';
-        if (!q.open) return '<span class="vq-tag ok">VDO แล้ว</span>';
+        if (q.follow) return '<span class="vq-tag fu">ติดตาม · อีก ' + q.followLeft + ' วัน</span>';
+        if (!q.open) return q.outcome === 'ไม่จอง' ? '<span class="vq-tag no">ไม่จอง</span>' : '<span class="vq-tag ok">' + (q.outcome === 'จอง' ? 'จอง' : 'VDO แล้ว') + '</span>';
         if (q.late) return '<span class="vq-tag r">เลยเวลานัด</span>';
         if (q.date === today()) return '<span class="vq-tag w">วันนี้</span>';
         return '<span class="vq-tag i">รอ</span>';
     }
     function card(q) {
         var h = house(q.house);
-        return '<div class="vq-card' + (q.late ? ' late' : '') + '" data-vq="' + esc(q.id) + '"><div class="vq-dot" style="background:' + h.c + '">' + esc(h.s) + '</div>' +
+        return '<div class="vq-card' + (q.late ? ' late' : '') + (q.follow ? ' fu' : '') + '" data-vq="' + esc(q.id) + '"><div class="vq-dot" style="background:' + h.c + '">' + esc(h.s) + '</div>' +
             '<div class="vq-m"><b>' + esc(q.name) + ' · ' + esc(q.house) + '</b><span>' + tag(q) + esc(q.phone) + (q.result ? ' · ' + esc(q.result) : '') + '</span></div>' +
             '<div class="vq-t"><b>' + esc(q.time) + '</b><span>' + esc(thDay(q.date)) + '</span></div></div>';
     }
-    function find(id) { var all = DATA ? DATA.open.concat(DATA.closed) : []; for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i]; return null; }
+    function find(id) { var all = DATA ? DATA.open.concat(DATA.follow || [], DATA.closed) : []; for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i]; return null; }
     function render() {
         var $b = $('main.vdoqueue .vq-body'); if (!$b.length) return;
         if (VIEW === 'form') return renderForm($b);
+        if (VIEW === 'result' && R) return renderResult($b);
         if (VIEW === 'detail' && CUR) return renderDetail($b, find(CUR));
         $('main.vdoqueue .vq-top h5').text('คิว VDO Call');
         $('main.vdoqueue .vq-back').hide(); $('main.vdoqueue .vq-new').show();
@@ -74,6 +80,8 @@
         var h = DATA.larkReady ? '' : '<div class="alert alert-warning py-2">ยังไม่ได้ตั้งค่าบอท Lark ของกลุ่ม VDO Call — ลงคิวได้ แต่ข้อความจะยังไม่ส่ง (แจ้งเจ้าของ)</div>';
         h += '<div class="vq-sec">รอ VDO Call (' + DATA.open.length + ')' + (DATA.late ? ' · <span style="color:var(--pl-bad)">เลยเวลานัด ' + DATA.late + '</span>' : '') + '</div>';
         h += DATA.open.length ? DATA.open.map(card).join('') : '<div class="vq-empty">ไม่มีคิวค้าง ✓</div>';
+        var fl = DATA.follow || [];
+        if (fl.length) h += '<div class="vq-sec fu">ติดตามผล · VDO แล้วยังไม่จอง (' + fl.length + ')</div><div class="vq-hint" style="margin:0 0 8px">อยู่ที่นี่ 7 วันหลังปิดคิว และเตือนในกลุ่ม Lark ทุกวัน 10:00 · ลูกค้าจองแล้ว กดการ์ด → "ลูกค้าจองแล้ว"</div>' + fl.map(card).join('');
         if (DATA.closed.length) h += '<div class="vq-sec">ปิดคิวแล้ว (30 วันล่าสุด)</div>' + DATA.closed.map(card).join('');
         $b.html(h);
     }
@@ -85,10 +93,29 @@
         $b.html('<div class="vq-form vq-detail"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:18px">' + esc(q.house) + '</b>' + tag(q) + '</div>' +
             '<div class="vq-hint" style="margin:0 0 8px">' + esc(lark) + (q.remind.indexOf('ส่งแล้ว') === 0 ? ' · เตือน 30 นาทีแล้ว' : '') + '</div><table>' +
             row('ผู้ติดต่อ', esc(q.name)) + row('เบอร์โทร', '<a href="tel:' + esc(q.phone) + '">' + esc(q.phone) + '</a>') +
-            row('VDO Call', esc(thDay(q.date)) + ' ' + esc(q.time) + ' น.') + row('สนใจเข้าพัก', esc(thDay(q.stay))) + (q.result ? row('ผล', esc(q.result)) : '') + row('ลงคิวโดย', esc(q.user || '-')) + '</table></div>' +
+            row('VDO Call', esc(thDay(q.date)) + ' ' + esc(q.time) + ' น.') + row('สนใจเข้าพัก', esc(thDay(q.stay))) + (q.caller ? row('VDO Call โดย', esc(q.caller)) : '') + (q.outcome ? row('ผลการจอง', esc(q.outcome)) : '') + (q.result ? row(q.status === 'ยกเลิก' ? 'เหตุผลยกเลิก' : 'หมายเหตุ', esc(q.result)) : '') + row('ลงคิวโดย', esc(q.user || '-')) + '</table></div>' +
             '<a class="vq-btn block" href="tel:' + esc(q.phone) + '"><i class="bi bi-telephone"></i> โทร ' + esc(q.phone) + '</a>' +
-            (q.open ? '<button class="vq-btn pri block" data-vdo="done">VDO Call แล้ว</button><button class="vq-btn block" data-vdo="edit">แก้ไข / เลื่อนเวลา</button><button class="vq-btn bad block" data-vdo="cancel">ยกเลิกคิว</button>' : ''));
+            (q.follow ? '<div class="vq-hint" style="color:#c2410c;font-weight:600">ติดตามผลอีก ' + q.followLeft + ' วัน · ระบบเตือนในกลุ่ม Lark ทุกวัน 10:00</div><button class="vq-btn pri block" data-vdo="booked" style="background:#16a34a;border-color:#16a34a">✅ ลูกค้าจองแล้ว</button>' : '') +
+            (q.open ? '<button class="vq-btn pri block" data-vdo="done">ยืนยันผล VDO Call</button><button class="vq-btn block" data-vdo="edit">แก้ไข / เลื่อนเวลา</button><button class="vq-btn bad block" data-vdo="cancel">ยกเลิกคิว</button>' : ''));
     }
+    var R = null, STAFF = null;
+    function loadStaff() {
+        if (STAFF || DEMO) { if (DEMO) STAFF = ['บี', 'มด', 'เจน']; return Promise.resolve(STAFF); }
+        return call('getcommissionoptions').then(function (r) { STAFF = (r && r.staff || []).filter(function (s) { return s.indexOf('+') === -1; }); return STAFF; }).catch(function () { STAFF = []; return STAFF; });
+    }
+    function renderResult($b) {
+        var q = find(R.id); if (!q) { VIEW = 'list'; return render(); }
+        $('main.vdoqueue .vq-top h5').text('ยืนยันผล VDO Call'); $('main.vdoqueue .vq-back').show(); $('main.vdoqueue .vq-new').hide();
+        var chips = (STAFF || []).map(function (s) { return '<button type="button" class="vq-chip vq-staff' + (R.caller === s ? ' on' : '') + '" data-staff="' + esc(s) + '">' + esc(s) + '</button>'; }).join('');
+        $b.html('<div class="vq-form"><div style="font-weight:700;font-size:16px">' + esc(q.house) + ' · ' + esc(q.name) + '</div><div class="vq-hint" style="margin:2px 0 4px">' + esc(thDay(q.date)) + ' ' + esc(q.time) + ' น. · ' + esc(q.phone) + '</div>' +
+            '<label>ใครเป็นคน VDO Call *</label>' + (STAFF === null ? '<div class="vq-hint">กำลังโหลดรายชื่อ…</div>' : chips ? '<div class="vq-chips">' + chips + '</div>' : '') +
+            '<input class="vq-rin" data-k="caller" maxlength="60" placeholder="เลือกด้านบน หรือพิมพ์ชื่อ" value="' + esc(R.caller) + '">' +
+            '<label>ผลการติดต่อ *</label><div class="vq-out"><button type="button" data-out="จอง" class="' + (R.outcome === 'จอง' ? 'on' : '') + '">✅ จอง</button><button type="button" data-out="ไม่จอง" class="' + (R.outcome === 'ไม่จอง' ? 'on' : '') + '">⭕ ไม่จอง</button></div>' +
+            '<label>หมายเหตุ</label><input class="vq-rin" data-k="note" maxlength="300" placeholder="เช่น รอโอนมัดจำ / ขอคิดก่อน / ราคาสูงไป" value="' + esc(R.note) + '">' +
+            '<div class="vq-hint">กดเสร็จสิ้นแล้วคิวนี้จะถูกปลดออกจากรายการรอ และแจ้งผลเข้ากลุ่ม Lark</div>' +
+            '<div class="vq-err"></div><button class="vq-btn pri block vq-finish" type="button">เสร็จสิ้น · ปลดคิว</button></div>');
+    }
+    function readResult() { $('main.vdoqueue .vq-rin').each(function () { R[$(this).data('k')] = String($(this).val() || '').trim(); }); }
     var F = null;
     function renderForm($b) {
         $('main.vdoqueue .vq-top h5').text(F.edit ? 'แก้ไขคิว VDO Call' : 'ลงคิว VDO Call'); $('main.vdoqueue .vq-back').show(); $('main.vdoqueue .vq-new').hide();
@@ -123,7 +150,7 @@
             BUSY = false;
             if (r.status !== 'success') { if (!quiet) $('main.vdoqueue .vq-body').html('<div class="vq-empty" style="color:var(--pl-bad)">' + esc(r.message || 'โหลดไม่สำเร็จ') + '</div>'); return; }
             DATA = r; badge(); homeCard();
-            if ($('main.vdoqueue').is(':visible') && VIEW !== 'form') render();
+            if ($('main.vdoqueue').is(':visible') && VIEW !== 'form' && VIEW !== 'result') render();
         }).catch(function () { BUSY = false; if (!quiet && !DATA) $('main.vdoqueue .vq-body').html('<div class="vq-empty" style="color:var(--pl-bad)">ติดต่อหลังบ้านไม่ได้</div>'); });
     }
     function badge() { var n = DATA ? DATA.open.length : 0; $('.pl-badge[data-b=".vdoqueue"]').text(n || '').toggle(!!n).css('background', DATA && DATA.late ? 'var(--pl-bad)' : ''); }
@@ -134,7 +161,7 @@
         var n = DATA.open.length, late = DATA.late, td = DATA.open.filter(function (q) { return q.date === today(); }).length;
         var next = DATA.open.filter(function (q) { return !q.late; })[0];
         var sub = late ? '⚠️ เลยเวลานัด ' + late + ' คิว ยังไม่ปิดคิว' : next ? 'คิวถัดไป ' + thDay(next.date) + ' ' + next.time + ' · ' + next.name + ' (' + next.house + ')' : 'ไม่มีคิวค้าง';
-        var html = '<div class="plh-card plh-vdo' + (late ? ' late' : '') + '" data-go-vdo="1"><i class="bi bi-camera-video"></i><div class="m"><b>คิว VDO Call รออยู่' + (td ? ' · วันนี้ ' + td : '') + '</b><span>' + esc(sub) + '</span></div><div class="n">' + n + '</div></div>';
+        var html = '<div class="plh-card plh-vdo' + (late ? ' late' : '') + '" data-go-vdo="1"><i class="bi bi-camera-video"></i><div class="m"><b>คิว VDO Call รออยู่' + (td ? ' · วันนี้ ' + td : '') + '</b><span>' + esc(sub) + '</span>' + ((DATA.follow || []).length ? '<span style="display:block;color:#c2410c">📋 ติดตามผล (VDO แล้วยังไม่จอง) ' + DATA.follow.length + ' ราย</span>' : '') + '</div><div class="n">' + n + '</div></div>';
         var $stats = $h.find('.plh-stats').first();
         if ($stats.length) $stats.after(html); else $h.prepend(html);
         if (late) {
@@ -184,9 +211,9 @@
         var d = $(document);
         d.on('click', '[data-go-vdo]', function (e) { e.preventDefault(); open(); });
         d.on('click', 'main.vdoqueue .vq-card', function () { CUR = $(this).data('vq'); VIEW = 'detail'; render(); window.scrollTo(0, 0); });
-        d.on('click', 'main.vdoqueue .vq-back', function () { VIEW = VIEW === 'form' && F && F.edit ? 'detail' : 'list'; render(); load(true); });
+        d.on('click', 'main.vdoqueue .vq-back', function () { VIEW = (VIEW === 'form' && F && F.edit) || VIEW === 'result' ? 'detail' : 'list'; render(); load(true); });
         d.on('click', 'main.vdoqueue .vq-new', function () { F = { id: newId(), edit: false, house: '', phone: '', name: '', date: today(), time: '', stay: '' }; VIEW = 'form'; render(); });
-        d.on('click', 'main.vdoqueue .vq-chip', function () { readForm(); F.house = $(this).data('house'); render(); });
+        d.on('click', 'main.vdoqueue .vq-chip[data-house]', function () { readForm(); F.house = $(this).data('house'); render(); });
         d.on('click', 'main.vdoqueue [data-vdo="edit"]', function () { var q = find(CUR); if (!q) return; F = { id: q.id, edit: true, house: q.house, phone: q.phone, name: q.name, date: q.date, time: q.time, stay: q.stay }; VIEW = 'form'; render(); });
         d.on('click', 'main.vdoqueue .vq-save', function () {
             readForm();
@@ -199,7 +226,36 @@
                 VIEW = F.edit ? 'detail' : 'list'; if (F.edit) CUR = F.id; BUSY = false; render(); load(true);
             }).catch(function () { $('main.vdoqueue .vq-err').text('ติดต่อหลังบ้านไม่ได้ ลองกดใหม่ (ไม่ลงซ้ำ)'); $btn.prop('disabled', false).text(F.edit ? 'บันทึกการแก้ไข' : 'ลงคิว + ส่ง Lark'); });
         });
-        d.on('click', 'main.vdoqueue [data-vdo="done"], main.vdoqueue [data-vdo="cancel"]', function () {
+        d.on('click', 'main.vdoqueue [data-vdo="done"]', function () {
+            R = { id: CUR, caller: STAFF && STAFF.indexOf(user()) >= 0 ? user() : '', outcome: '', note: '' }; VIEW = 'result'; render(); window.scrollTo(0, 0);
+            if (STAFF === null) loadStaff().then(function () { if (VIEW === 'result') { readResult(); if (!R.caller && STAFF.indexOf(user()) >= 0) R.caller = user(); render(); } });
+        });
+        d.on('click', 'main.vdoqueue .vq-staff', function () { readResult(); R.caller = $(this).data('staff'); render(); });
+        d.on('click', 'main.vdoqueue .vq-out button', function () { readResult(); R.outcome = $(this).data('out'); render(); });
+        d.on('click', 'main.vdoqueue .vq-finish', function () {
+            readResult();
+            var err = !R.caller ? 'เลือกหรือพิมพ์ชื่อพนักงานที่ VDO Call' : !R.outcome ? 'เลือกผล: จอง หรือ ไม่จอง' : '', $btn = $(this);
+            if (err) { $('main.vdoqueue .vq-err').text(err); return; }
+            $('main.vdoqueue .vq-err').text(''); $btn.prop('disabled', true).text('กำลังบันทึก…');
+            call('vdoclose', { id: R.id, status: 'done', caller: R.caller, outcome: R.outcome, result: R.note }).then(function (r) {
+                if (r.status !== 'success') { $('main.vdoqueue .vq-err').text(r.message || 'ไม่สำเร็จ'); $btn.prop('disabled', false).text('เสร็จสิ้น · ปลดคิว'); return; }
+                toast('ปลดคิวแล้ว · ผล: ' + R.outcome); VIEW = 'list'; R = null; BUSY = false; render(); load(true);
+            }).catch(function () { $('main.vdoqueue .vq-err').text('ติดต่อหลังบ้านไม่ได้ ลองกดใหม่'); $btn.prop('disabled', false).text('เสร็จสิ้น · ปลดคิว'); });
+        });
+        d.on('click', 'main.vdoqueue [data-vdo="booked"]', function () {
+            var id = CUR, $btn = $(this), q = find(id); if (!q) return;
+            var ask = window.Swal ? Swal.fire({ title: 'ลูกค้าจองแล้ว?', text: q.name + ' · ' + q.house + ' — ปลดออกจากรายการติดตามผล', input: 'text', inputPlaceholder: 'หมายเหตุ (ไม่บังคับ) เช่น โอนมัดจำแล้ว', showCancelButton: true, confirmButtonText: 'ยืนยัน จองแล้ว', cancelButtonText: 'ปิด' }).then(function (x) { return x.isConfirmed ? String(x.value || '').trim() : null; })
+                : Promise.resolve(window.confirm('ลูกค้าจองแล้ว?') ? '' : null);
+            ask.then(function (note) {
+                if (note == null) return;
+                $btn.prop('disabled', true);
+                call('vdobooked', { id: id, note: note }).then(function (r) {
+                    if (r.status !== 'success') { toast(r.message || 'ไม่สำเร็จ', 'error'); $btn.prop('disabled', false); return; }
+                    toast('บันทึกแล้ว · ลูกค้าจองแล้ว'); VIEW = 'list'; BUSY = false; render(); load(true);
+                }).catch(function () { toast('ติดต่อหลังบ้านไม่ได้', 'error'); $btn.prop('disabled', false); });
+            });
+        });
+        d.on('click', 'main.vdoqueue [data-vdo="cancel"]', function () {
             var st = $(this).data('vdo'), id = CUR, $btn = $(this);
             var ask = window.Swal ? Swal.fire({ title: st === 'cancel' ? 'ยกเลิกคิวนี้?' : 'VDO Call แล้ว', input: 'text', inputPlaceholder: st === 'cancel' ? 'เหตุผล (บังคับ)' : 'ผลการติดต่อ (ไม่บังคับ) เช่น สนใจ รอโอนมัดจำ', showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ปิด',
                 inputValidator: function (v) { return st === 'cancel' && !String(v || '').trim() ? 'ต้องใส่เหตุผล' : null; } }).then(function (x) { return x.isConfirmed ? String(x.value || '').trim() : null; })
@@ -224,12 +280,14 @@
         if (!DQ) DQ = [
             { id: 'd0000001', house: 'Pailay', phone: '0812345678', name: 'คุณมด', date: t, time: hm(-50), stay: addDays(t, 10), status: 'รอ VDO Call', result: '', user: 'แอดมิน', lark: 'ส่งแล้ว', remind: 'ส่งแล้ว' },
             { id: 'd0000002', house: 'Sea Time', phone: '0898765432', name: 'คุณบอย', date: t, time: hm(90), stay: addDays(t, 20), status: 'รอ VDO Call', result: '', user: 'แอดมิน', lark: 'ส่งแล้ว', remind: '' },
-            { id: 'd0000003', house: 'Viewlay', phone: '0861112222', name: 'คุณแนน', date: addDays(t, -1), time: '11:00', stay: addDays(t, 5), status: 'VDO Call แล้ว', result: 'สนใจ รอโอนมัดจำ', user: 'แอดมิน', lark: 'ส่งแล้ว', remind: 'ส่งแล้ว' }
+            { id: 'd0000004', house: 'SunSea', phone: '0855554444', name: 'คุณเก่ง', date: addDays(t, -2), time: '15:00', stay: addDays(t, 12), status: 'VDO Call แล้ว', result: 'ขอคิดก่อน เทียบราคา', caller: 'บี', outcome: 'ไม่จอง', closedAt: Date.now() - 2 * 86400000, user: 'แอดมิน', lark: 'ส่งแล้ว', remind: 'ส่งแล้ว' },
+            { id: 'd0000003', house: 'Viewlay', phone: '0861112222', name: 'คุณแนน', date: addDays(t, -1), time: '11:00', stay: addDays(t, 5), status: 'VDO Call แล้ว', result: 'รอโอนมัดจำ', caller: 'มด', outcome: 'จอง', user: 'แอดมิน', lark: 'ส่งแล้ว', remind: 'ส่งแล้ว' }
         ];
-        function pub(q) { var o = JSON.parse(JSON.stringify(q)); o.start = new Date(q.date + 'T' + q.time + ':00+07:00').getTime(); o.open = q.status === 'รอ VDO Call'; o.late = o.open && Date.now() > o.start + 1800000; return o; }
-        if (opt === 'vdolist') { var all = DQ.map(pub), op = all.filter(function (q) { return q.open; }).sort(function (a, b) { return a.start - b.start; }); return { status: 'success', open: op, closed: all.filter(function (q) { return !q.open; }), late: op.filter(function (q) { return q.late; }).length, larkReady: true }; }
+        function pub(q) { var o = JSON.parse(JSON.stringify(q)); o.start = new Date(q.date + 'T' + q.time + ':00+07:00').getTime(); o.open = q.status === 'รอ VDO Call'; o.late = o.open && Date.now() > o.start + 1800000; o.follow = q.status === 'VDO Call แล้ว' && q.outcome === 'ไม่จอง' && Date.now() < (q.closedAt || 0) + 7 * 86400000; o.followLeft = o.follow ? Math.ceil(((q.closedAt || 0) + 7 * 86400000 - Date.now()) / 86400000) : 0; return o; }
+        if (opt === 'vdolist') { var all = DQ.map(pub), op = all.filter(function (q) { return q.open; }).sort(function (a, b) { return a.start - b.start; }); return { status: 'success', open: op, follow: all.filter(function (q) { return q.follow; }), closed: all.filter(function (q) { return !q.open && !q.follow; }), late: op.filter(function (q) { return q.late; }).length, larkReady: true }; }
         if (opt === 'vdosave') { var q = DQ.filter(function (x) { return x.id === v.id; })[0]; if (q) Object.assign(q, { house: v.house, phone: v.phone.replace(/[^\d+]/g, ''), name: v.name, date: v.date, time: v.time, stay: v.stay }); else DQ.push({ id: v.id, house: v.house, phone: v.phone.replace(/[^\d+]/g, ''), name: v.name, date: v.date, time: v.time, stay: v.stay, status: 'รอ VDO Call', result: '', user: user(), lark: 'ส่งแล้ว', remind: '' }); return { status: 'success', lark: 'sent' }; }
-        if (opt === 'vdoclose') { var c = DQ.filter(function (x) { return x.id === v.id; })[0]; c.status = v.status === 'cancel' ? 'ยกเลิก' : 'VDO Call แล้ว'; c.result = v.result; return { status: 'success', state: c.status }; }
+        if (opt === 'vdoclose') { var c = DQ.filter(function (x) { return x.id === v.id; })[0]; c.status = v.status === 'cancel' ? 'ยกเลิก' : 'VDO Call แล้ว'; c.result = v.result; c.caller = v.caller || ''; c.outcome = v.outcome || ''; c.closedAt = Date.now(); return { status: 'success', state: c.status }; }
+        if (opt === 'vdobooked') { var bq = DQ.filter(function (x) { return x.id === v.id; })[0]; bq.outcome = 'จอง'; bq.result = (bq.result ? bq.result + ' · ' : '') + 'เปลี่ยนเป็นจอง' + (v.note ? ' (' + v.note + ')' : ''); return { status: 'success', outcome: 'จอง', lark: 'sent' }; }
         return { status: 'error', message: 'ไม่รู้จัก ' + opt };
     }
 })();
