@@ -6,6 +6,9 @@
 (function () {
     var DEMO = /[?&]cal_demo=1/.test(location.search);
     var DATA = null, BUSY = false, OPEN = {};
+    var CK = 'pl_cal_cache';
+    // แสดงทันทีจากข้อมูลที่จำไว้ (ไม่ต้องรอหลังบ้าน) แล้วค่อยอัปเดตเมื่อโหลดเสร็จ
+    try { var c = JSON.parse(localStorage.getItem(CK) || 'null'); if (c && c.d) { DATA = c.d; if (!DATA.empty) DATA.ageMin = (DATA.ageMin || 0) + Math.max(0, Math.round((Date.now() - c.t) / 60000)); } } catch (e) {}
     var STALE_MIN = 20 * 60; // ตรวจวันละ 2 รอบ (ห่างสุด 16 ชม.) เกินนี้ = ข้อมูลเก่า
 
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -20,7 +23,10 @@
         '.plh-cal .m{flex:1;min-width:0}.plh-cal .m b{display:block}.plh-cal .m span{font-size:12.5px;color:var(--pl-muted)}.plh-cal .n{font-size:24px;font-weight:700}' +
         '.plh-cal .ls{display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--pl-line);font-size:13px}.plh-cal.open .ls{display:block}.plh-cal .ls div{padding:3px 0;word-break:break-word}' +
         '.plh-cal.ok>.top>i,.plh-cal.ok .n{color:#16a34a}.plh-cal.warn{border-color:#f59e0b}.plh-cal.warn>.top>i,.plh-cal.warn .n{color:#d97706}.plh-cal.lock>.top>i,.plh-cal.lock .n{color:var(--pl-blue)}' +
-        '.plh-cal.old .m span.age{color:var(--pl-bad)}';
+        '.plh-cal.old .m span.age{color:var(--pl-bad)}' +
+        '.plh-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:stretch}.plh-pair>.plh-card{margin:0!important;min-width:0;position:relative;padding:12px 44px 12px 12px;flex-direction:column;align-items:flex-start;gap:6px}' +
+        '.plh-pair>.plh-card .n{position:absolute;top:8px;right:12px}.plh-pair>.plh-card .m span{display:block}.plh-pair .plh-cal .top{display:block}.plh-pair .plh-cal .top>i{display:none}.plh-pair .plh-cal .top .m b{font-size:14px}' +
+        '.plh-pair>.plh-vdo>i{display:none}.plh-pair>.plh-vdo .m b{font-size:14px}';
 
     function ago(min) { return min < 1 ? 'เมื่อสักครู่' : min < 60 ? min + ' นาทีที่แล้ว' : Math.floor(min / 60) + ' ชม.' + (min % 60 ? ' ' + (min % 60) + ' นาที' : '') + 'ที่แล้ว'; }
     function listHtml(arr, total) {
@@ -53,10 +59,22 @@
         var $anchor = $h.find('.plh-vdo').first();
         if (!$anchor.length) $anchor = $h.find('.plh-stats').first();
         if ($anchor.length) $anchor.after(html); else $h.prepend(html);
+        layout();
     }
+    // จัดลำดับ: แถวตัวเลข → การ์ดตรวจปฏิทิน (เต็มแถว) → [คิว VDO Call | ล็อกรอโอน] บรรทัดเดียวกัน
+    function layout() {
+        var $h = $('main.plhome .plh-body'), $chk = $h.find('.plh-cal[data-cal="check"]').first(), $lock = $h.find('.plh-cal[data-cal="lock"]').first();
+        if (!$chk.length || !$lock.length) return;
+        var $vdo = $h.find('.plh-vdo').first(), $pair = $h.find('.plh-pair').first();
+        if (!$pair.length) $pair = $('<div class="plh-pair"></div>');
+        if ($chk.next()[0] !== $pair[0]) $chk.after($pair);
+        if ($vdo.length && $vdo.parent()[0] !== $pair[0]) $pair.prepend($vdo);
+        if ($lock.parent()[0] !== $pair[0]) $pair.append($lock);
+    }
+    window.plhCalLayout = layout;
     function load() {
         if (BUSY) return; BUSY = true;
-        call('calstatus').then(function (r) { BUSY = false; if (r && r.status === 'success') { DATA = r; homeCards(); } }).catch(function () { BUSY = false; });
+        call('calstatus').then(function (r) { BUSY = false; if (r && r.status === 'success') { DATA = r; try { localStorage.setItem(CK, JSON.stringify({ t: Date.now(), d: r })); } catch (e) {} homeCards(); } }).catch(function () { BUSY = false; });
     }
 
     var prev = window.showhidepage;

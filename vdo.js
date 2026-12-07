@@ -7,6 +7,8 @@
     if (!window.jQuery) return;
     var $ = window.jQuery, DEMO = /[?&]vdo_demo=1/.test(location.search);
     var DATA = null, VIEW = 'list', CUR = null, BUSY = false;
+    var CK = 'pl_vdo_cache';
+    try { var c = JSON.parse(localStorage.getItem(CK) || 'null'); if (c && c.d && c.d.open) DATA = c.d; } catch (e) {}
     var HOUSES = ['Pailay', 'Viewlay', 'Sea Time', 'SunSea', 'Sunrise', 'Bubble Sea'];
     var DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'], MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
@@ -149,7 +151,7 @@
         call('vdolist').then(function (r) {
             BUSY = false;
             if (r.status !== 'success') { if (!quiet) $('main.vdoqueue .vq-body').html('<div class="vq-empty" style="color:var(--pl-bad)">' + esc(r.message || 'โหลดไม่สำเร็จ') + '</div>'); return; }
-            DATA = r; badge(); homeCard();
+            DATA = r; try { localStorage.setItem(CK, JSON.stringify({ t: Date.now(), d: r })); } catch (e) {} badge(); homeCard();
             if ($('main.vdoqueue').is(':visible') && VIEW !== 'form' && VIEW !== 'result') render();
         }).catch(function () { BUSY = false; if (!quiet && !DATA) $('main.vdoqueue .vq-body').html('<div class="vq-empty" style="color:var(--pl-bad)">ติดต่อหลังบ้านไม่ได้</div>'); });
     }
@@ -164,6 +166,7 @@
         var html = '<div class="plh-card plh-vdo' + (late ? ' late' : '') + '" data-go-vdo="1"><i class="bi bi-camera-video"></i><div class="m"><b>คิว VDO Call รออยู่' + (td ? ' · วันนี้ ' + td : '') + '</b><span>' + esc(sub) + '</span>' + ((DATA.follow || []).length ? '<span style="display:block;color:#c2410c">📋 ติดตามผล (VDO แล้วยังไม่จอง) ' + DATA.follow.length + ' ราย</span>' : '') + '</div><div class="n">' + n + '</div></div>';
         var $stats = $h.find('.plh-stats').first();
         if ($stats.length) $stats.after(html); else $h.prepend(html);
+        if (window.plhCalLayout) window.plhCalLayout();
         if (late) {
             var it = '<div class="plh-it plh-vdo-urgent" data-go-vdo="1"><i class="bi bi-camera-video" style="color:var(--pl-bad);font-size:18px"></i><div class="m"><b>คิว VDO Call เลยเวลานัด ' + late + ' คิว</b><span>โทรหาลูกค้าแล้วกด "VDO Call แล้ว" หรือยกเลิกคิว</span></div></div>';
             var $sec = $h.find('.plh-sec b').filter(function () { return $(this).text() === 'งานด่วน'; }).first();
