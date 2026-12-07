@@ -24,8 +24,8 @@
         '.plh-cal .ls{display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--pl-line);font-size:13px}.plh-cal.open .ls{display:block}.plh-cal .ls div{padding:3px 0;word-break:break-word}' +
         '.plh-cal.ok>.top>i,.plh-cal.ok .n{color:#16a34a}.plh-cal.warn{border-color:#f59e0b}.plh-cal.warn>.top>i,.plh-cal.warn .n{color:#d97706}.plh-cal.lock>.top>i,.plh-cal.lock .n{color:var(--pl-blue)}' +
         '.plh-cal.old .m span.age{color:var(--pl-bad)}' +
-        '.plh-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:stretch}.plh-pair>.plh-card{margin:0!important;min-width:0;position:relative;padding:12px 44px 12px 12px;flex-direction:column;align-items:flex-start;gap:6px}' +
-        '.plh-pair>.plh-card .n{position:absolute;top:8px;right:12px}.plh-pair>.plh-card .m span{display:block}.plh-pair .plh-cal .top{display:block}.plh-pair .plh-cal .top>i{display:none}.plh-pair .plh-cal .top .m b{font-size:14px}' +
+        '.plh-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:stretch}.plh-pair>.plh-card{margin:0!important;min-width:0;position:relative;padding:10px 40px 10px 12px;flex-direction:column;align-items:flex-start;gap:2px}' +
+        '.plh-pair>.plh-card .n{position:absolute;top:8px;right:12px}.plh-pair>.plh-card .m span{display:block}.plh-pair .plh-cal .top{display:block}.plh-pair .plh-cal .top>i{display:none}.plh-pair .plh-cal .top .m b{font-size:14px}.plh-pair .n{font-size:20px}.plh-pair>.plh-card .m span:empty{display:none}' +
         '.plh-pair>.plh-vdo>i{display:none}.plh-pair>.plh-vdo .m b{font-size:14px}';
 
     function ago(min) { return min < 1 ? 'เมื่อสักครู่' : min < 60 ? min + ' นาทีที่แล้ว' : Math.floor(min / 60) + ' ชม.' + (min % 60 ? ' ' + (min % 60) + ' นาที' : '') + 'ที่แล้ว'; }
@@ -48,13 +48,15 @@
                 card('lock', 'old', 'bi-lock', 'สถานะล็อกรอโอน', '<span>ยังไม่มีผลตรวจ</span>', '–', '');
         } else {
             var old = DATA.ageMin > STALE_MIN;
-            var age = '<span class="age">ตรวจรอบ ' + esc(DATA.round) + ' · ' + ago(DATA.ageMin) + (old ? ' ⚠️ ข้อมูลเก่า ตรวจสอบ n8n' : '') + '</span>';
+            var ageTxt = 'ตรวจรอบ ' + esc(DATA.round) + ' · ' + ago(DATA.ageMin);
+            var age = old ? '<span class="age">⚠️ ข้อมูลเก่า ตรวจสอบ n8n</span>' : '';
             var mm = DATA.mismatchTotal || 0, iss = (DATA.issues || []).length, ok = !mm && !iss;
-            var subA = '<span>ช่วง ' + esc(DATA.from) + ' – ' + esc(DATA.to) + ' (' + DATA.days + ' วัน) · ตรงกัน ' + DATA.matched + ' คืน</span>' + age;
-            var bodyA = (mm ? '<div><b>⚠️ ไม่ตรงกัน ' + mm + ' จุด</b></div>' + listHtml(DATA.mismatches, mm) : '') + (iss ? '<div><b>❗ ข้อสังเกต</b></div>' + DATA.issues.map(function (s) { return '<div>• ' + esc(s) + '</div>'; }).join('') : '');
+            var subA = age;
+            var info = '<div style="color:var(--pl-muted)">ช่วง ' + esc(DATA.from) + ' – ' + esc(DATA.to) + ' (' + DATA.days + ' วัน) · ตรงกัน ' + DATA.matched + ' คืน<br>' + ageTxt + '</div>';
+            var bodyA = info + (mm ? '<div><b>⚠️ ไม่ตรงกัน ' + mm + ' จุด</b></div>' + listHtml(DATA.mismatches, mm) : '') + (iss ? '<div><b>❗ ข้อสังเกต</b></div>' + DATA.issues.map(function (s) { return '<div>• ' + esc(s) + '</div>'; }).join('') : '');
             var lk = DATA.lockTotal || 0;
             html = card('check', (ok ? 'ok' : 'warn') + (old ? ' old' : ''), ok ? 'bi-calendar-check' : 'bi-calendar-x', 'สถานะการตรวจปฏิทิน · ' + (ok ? 'ตรงกันทั้งหมด' : 'ไม่ตรงกัน ' + mm + ' จุด'), subA, ok ? '✓' : mm, bodyA) +
-                card('lock', 'lock' + (old ? ' old' : ''), 'bi-lock', 'สถานะล็อกรอโอน · ' + (lk ? 'ล็อกค้าง ยังไม่สรุป' : 'ไม่มีล็อกค้าง'), '<span>' + (lk ? 'รอลูกค้าโอน/ยืนยัน แล้วเปลี่ยนเป็นจองจริงหรือปล่อยวัน' : 'ไม่มีวันที่ล็อกรอโอนในช่วงตรวจ') + '</span>' + age, lk, listHtml(DATA.locks, lk));
+                card('lock', 'lock' + (old ? ' old' : ''), 'bi-lock', 'สถานะล็อกรอโอน', age, lk, '<div style="color:var(--pl-muted)">' + (lk ? 'รอลูกค้าโอน/ยืนยัน แล้วเปลี่ยนเป็นจองจริงหรือปล่อยวัน' : 'ไม่มีวันที่ล็อกรอโอนในช่วงตรวจ') + '<br>' + ageTxt + '</div>' + listHtml(DATA.locks, lk));
         }
         var $anchor = $h.find('.plh-vdo').first();
         if (!$anchor.length) $anchor = $h.find('.plh-stats').first();
