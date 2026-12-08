@@ -1,0 +1,345 @@
+/* refund.js — เมนู "คืนเงินประกัน" (ของเรา, 8 ธ.ค. 2569) · หลังบ้าน deposit.js (opt=rfauth/rflist/rfedit/rfreview/rfoverride/rfpay)
+ * รายการมาจากระบบแม่บ้านตอน 13:00 (บ้านที่เช็กเอาต์แล้ว ไม่ได้คืนเงินสด)
+ * แอดมิน: แก้ทุกช่อง → "ยืนยันความถูกต้อง" · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (หัวหน้าแม่บ้านตรวจในเว็บแม่บ้านพร้อมกัน)
+ * เจ้าของ: ปุ่มคัดลอก เลขบัญชี/ยอด/ชื่อ → แนบสลิป 1 รูป/บ้าน → ส่งเข้า Lark กลุ่มทวงเงิน · อนุมัติแทนขั้นที่ค้าง (บังคับเหตุผล)
+ * เลย 14:00 ของวันรายการแต่ยังไม่ถึงรอเจ้าของ = ป้ายแดง "ติดที่ ..."
+ * สิทธิ์ = คอลัมน์ "คืนประกัน" แท็บ userlogin · ขอ PIN อีกครั้ง (token 6 ชม. เก็บในเครื่อง) · ถอด = ลบ script นี้ใน index.html */
+(function () {
+    'use strict';
+    if (!window.jQuery) return;
+    var $ = window.jQuery;
+    var DEMO = /[?&]rf_demo=1/.test(location.search);   // ?rf_demo=1 = ข้อมูลจำลอง ดูหน้าตา (ไม่เรียกหลังบ้าน)
+    var TK = 'pl_rf_tok', DATA = null, VIEW = 'list', CUR = null, BUSY = false, SLIP = {};
+    var MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    var ROLE_TH = { admin: 'แอดมิน', mgr: 'ผู้จัดการ', owner: 'เจ้าของ' };
+
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function money(n) { return Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
+    function toast(msg, icon) { if (window.Swal) Swal.fire({ toast: true, position: 'top', timer: 2600, showConfirmButton: false, icon: icon || 'success', title: msg }); else alert(msg); }
+    function thDay(ymd) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || ''); return m ? (+m[3]) + ' ' + MON[+m[2] - 1] + ' ' + (+m[1] + 543) : (ymd || ''); }
+    function house(name) { var h = window.pailayHouse ? window.pailayHouse(name) : { short: name, c: '#dfe7ec' }; return { s: h.s || String(h.short || name).replace(/\s+/g, '').slice(0, 2).toUpperCase(), c: h.c || '#dfe7ec' }; }
+    function tok() { if (DEMO) return { t: 'demo', name: 'demo' }; try { var t = JSON.parse(localStorage.getItem(TK) || 'null'); if (t && t.t && t.name === localStorage.getItem('name') && t.exp > Date.now()) return t; } catch (e) {} return null; }
+    function setTok(t) { try { if (t) localStorage.setItem(TK, JSON.stringify(t)); else localStorage.removeItem(TK); } catch (e) {} }
+    function allowed() { if (DEMO) return true; var v = String(localStorage.getItem('values') || '').toLowerCase(); return v === 'admin' || v === 'owner'; }
+    function has(r) { return !!(DATA && DATA.roles && DATA.roles.indexOf(r) >= 0); }
+    function call(opt, data) {
+        if (DEMO) return new Promise(function (ok) { setTimeout(function () { ok(demo(opt, data || {})); }, 200); });
+        var t = tok();
+        return fetch(scriptUrl, { method: 'POST', body: new URLSearchParams(Object.assign({ opt: opt, user: localStorage.getItem('name') || '', token: t ? t.t : '' }, data || {})), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+            .then(function (r) { return r.json(); })
+            .then(function (r) { if (r && r.code === 'AUTH') { setTok(null); DATA = null; VIEW = 'list'; render(); } return r; });
+    }
+
+    var CSS = '.refundflow .rf-top{display:flex;align-items:center;gap:8px;margin-bottom:12px}.refundflow .rf-top h5{margin:0;flex:1;font-weight:700}' +
+        '.rf-btn{border:1px solid var(--pl-line);background:var(--pl-card,#fff);color:var(--pl-text);border-radius:12px;padding:9px 14px;font-weight:600;font-size:14px}' +
+        '.rf-btn.pri{background:var(--pl-blue);border-color:var(--pl-blue);color:#fff}.rf-btn.ok{background:var(--pl-ok);border-color:var(--pl-ok);color:#fff}.rf-btn.bad{color:var(--pl-bad);border-color:var(--pl-bad)}.rf-btn.block{display:block;width:100%;margin-top:8px}.rf-btn:disabled{opacity:.6}' +
+        '.rf-sec{display:inline-block;font-size:13px;font-weight:700;color:var(--pl-muted);margin:14px 0 6px;background:var(--pl-card,#fff);border:1px solid var(--pl-line);border-radius:10px;padding:3px 10px}' +
+        '.rf-card{display:flex;gap:10px;align-items:center;background:var(--pl-card,#fff);border:1px solid var(--pl-line);border-radius:16px;padding:12px 14px;margin-bottom:8px;cursor:pointer;box-shadow:var(--pl-shadow)}' +
+        '.rf-card.late,.rf-box.late{border-color:var(--pl-bad);border-left:5px solid var(--pl-bad);background:linear-gradient(rgba(229,72,77,.08),rgba(229,72,77,.08)),var(--pl-card,#fff)}' +
+        '.rf-dot{flex:none;width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;color:#0f2a37}' +
+        '.rf-m{flex:1;min-width:0}.rf-m b{display:block;font-size:15px}.rf-m>span{display:block;font-size:12.5px;color:var(--pl-muted)}.rf-amt{text-align:right;font-weight:700;font-size:17px}' +
+        '.rf-tag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:8px;padding:1px 7px;margin-right:5px}' +
+        '.rf-tag.w{background:#fff1d6;color:#a35a00}.rf-tag.r{background:var(--pl-bad);color:#fff}.rf-tag.ok{background:#dcf5e3;color:#15803d}.rf-tag.i{background:var(--pl-ice);color:var(--pl-blue)}.rf-tag.no{background:#fde8e8;color:var(--pl-bad)}' +
+        '.rf-box{background:var(--pl-card,#fff);border:1px solid var(--pl-line);border-radius:18px;padding:16px;margin-bottom:12px}' +
+        '.rf-box label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px}.rf-box label:first-child{margin-top:0}' +
+        '.rf-box input,.rf-box textarea{width:100%;border:1px solid var(--pl-line);border-radius:12px;padding:10px 12px;font-size:16px;background:var(--pl-card,#fff);color:var(--pl-text)}' +
+        '.rf-tb{width:100%}.rf-tb td{padding:6px 0;border-bottom:1px solid var(--pl-line);font-size:14.5px;vertical-align:top}.rf-tb td:first-child{color:var(--pl-muted);width:38%}' +
+        '.rf-copy{display:flex;align-items:center;gap:10px;border:1px solid var(--pl-line);border-radius:14px;padding:10px 12px;margin-top:8px}.rf-copy .v{flex:1;min-width:0}.rf-copy .v small{display:block;color:var(--pl-muted);font-size:12px}.rf-copy .v b{font-size:18px;word-break:break-all}' +
+        '.rf-g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.rf-err{color:var(--pl-bad);font-size:14px;margin-top:10px;font-weight:600}.rf-hint{font-size:12.5px;color:var(--pl-muted);margin-top:8px}' +
+        '.rf-slip img{max-width:100%;max-height:320px;border-radius:12px;margin-top:8px;display:block}.rf-log{white-space:pre-wrap;font-size:12.5px;color:var(--pl-muted);margin:0}' +
+        '.rf-alert{background:var(--pl-bad);color:#fff;border-radius:14px;padding:10px 14px;margin-bottom:10px;font-weight:600}' +
+        '.rf-empty{text-align:center;color:var(--pl-muted);padding:22px 0;font-size:14px}' +
+        '.plh-rf{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;cursor:pointer}.plh-rf i{font-size:22px;color:var(--pl-blue)}.plh-rf .m{flex:1}.plh-rf .m b{display:block}.plh-rf .m span{font-size:12.5px;color:var(--pl-muted)}.plh-rf .n{font-size:24px;font-weight:700}' +
+        '.plh-rfpair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:stretch}.plh-rfpair>.plh-card{margin:0!important;min-width:0;position:relative;padding:10px 40px 10px 12px}' +
+        '.plh-rfpair .plh-cal .top{display:block}.plh-rfpair .plh-cal .top>i,.plh-rfpair>.plh-rf>i{display:none}.plh-rfpair .n{position:absolute;top:8px;right:12px;font-size:20px}.plh-rfpair .m b{font-size:14px}.plh-rfpair .m span{display:block}.plh-rfpair .m span:empty{display:none}' +
+        '.plh-rfpair>.plh-rf{display:block}.plh-rfpair>.plh-rf .m span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.plh-rfpair .plh-cal.open{grid-column:1/-1}' +
+        '.plh-rf.late{border-color:var(--pl-bad);background:linear-gradient(rgba(229,72,77,.08),rgba(229,72,77,.08)),var(--pl-card,#fff)}.plh-rf.late i,.plh-rf.late .n,.plh-rf.late .m span{color:var(--pl-bad)}';
+
+    /* ---------- ข้อมูลช่วย ---------- */
+    function find(id) { var a = DATA ? DATA.items : []; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
+    function mine(x) {
+        if (has('admin') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ')) return true;
+        if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res) return true;
+        if (has('owner') && x.status === 'รอเจ้าของ') return true;
+        return false;
+    }
+    function tag(x) {
+        var t = '';
+        if (x.late) t += '<span class="rf-tag r">เลย 14:00 · ติดที่ ' + esc(x.stuck.join(' + ')) + '</span>';
+        if (x.status === 'จ่ายแล้ว') return t + '<span class="rf-tag ok">จ่ายแล้ว</span>';
+        if (x.status === 'รอเจ้าของ') return t + '<span class="rf-tag i">รอเจ้าของโอน</span>';
+        if (x.status === 'ตีกลับ') return t + '<span class="rf-tag no">ตีกลับ</span>';
+        if (x.status === 'รอตรวจ') return t + '<span class="rf-tag w">รอตรวจ · ' + esc(x.stuck.join(' + ')) + '</span>';
+        return t + '<span class="rf-tag w">' + esc(x.status) + '</span>';
+    }
+    function card(x) {
+        var h = house(x.house);
+        return '<div class="rf-card' + (x.late ? ' late' : '') + '" data-rf="' + esc(x.id) + '"><div class="rf-dot" style="background:' + h.c + '">' + esc(h.s) + '</div>' +
+            '<div class="rf-m"><b>' + esc(x.house) + ' · ' + esc(x.customer || '-') + '</b><span>' + tag(x) + 'เช็กเอาต์ ' + esc(thDay(x.date)) + '</span></div><div class="rf-amt">฿' + money(x.refund) + '</div></div>';
+    }
+    function rvLine(label, v) {
+        if (!v.res) return '⏳ ' + label + ' รอตรวจ';
+        return (v.res === 'ไม่ยืนยัน' ? '❌ ' : v.res === 'อนุมัติแทน' ? '⚡ ' : '✅ ') + label + ' ' + esc(v.res) + ' โดย ' + esc(v.by) + (v.at ? ' · ' + esc(v.at.slice(5)) : '') + (v.reason ? '<br><small>' + esc(v.reason) + '</small>' : '');
+    }
+
+    /* ---------- วาดหน้า ---------- */
+    function $body() { return $('main.refundflow .rf-body'); }
+    function head(title, back) { $('main.refundflow .rf-top h5').text(title); $('main.refundflow .rf-back').toggle(!!back); }
+    function render() {
+        var $b = $body(); if (!$b.length) return;
+        if (!tok()) return renderPin($b);
+        if (!DATA) { head('คืนเงินประกัน'); $b.html('<div class="rf-empty">กำลังโหลด…</div>'); return; }
+        if (VIEW === 'detail' && find(CUR)) return renderDetail($b, find(CUR));
+        head('คืนเงินประกัน');
+        var my = DATA.items.filter(mine), lateOpen = DATA.items.filter(function (x) { return x.late; });
+        var h = '<div class="rf-hint" style="margin-top:0">' + esc(DATA.name) + ' · ' + DATA.roles.map(function (r) { return ROLE_TH[r]; }).join(', ') + '</div>';
+        if (has('owner') && lateOpen.length) h += '<div class="rf-alert">⚠️ เลย 14:00 ยังไม่ถึงขั้นเจ้าของ ' + lateOpen.length + ' บ้าน — ' + esc(lateOpen.map(function (x) { return x.house + ' (ติดที่ ' + x.stuck.join(' + ') + ')'; }).join(', ')) + '<br><small>เปิดรายการเพื่อ "อนุมัติแทน" หรือตามคนสำรอง</small></div>';
+        h += '<div class="rf-sec">งานของคุณ ' + my.length + '</div>' + (my.length ? my.map(card).join('') : '<div class="rf-empty">ไม่มีรายการรอคุณ</div>');
+        var rest = DATA.items.filter(function (x) { return !mine(x); });
+        if (rest.length) h += '<div class="rf-sec">รายการทั้งหมด (จ่ายแล้วแสดง 7 วัน)</div>' + rest.map(card).join('');
+        $b.html(h);
+    }
+    function renderPin($b) {
+        head('คืนเงินประกัน');
+        $b.html('<div class="rf-box"><label>ใส่ PIN 6 หลักของคุณเพื่อเปิดเมนูคืนเงินประกัน</label><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="rf-pin">' +
+            '<button class="rf-btn pri block rf-pin-go" type="button">เข้าเมนู</button><div class="rf-err"></div><div class="rf-hint">จำไว้ในเครื่องนี้ 6 ชั่วโมง · สิทธิ์ตั้งในแท็บ userlogin คอลัมน์ "คืนประกัน"</div></div>');
+    }
+    function renderDetail($b, x) {
+        head('บ้าน ' + x.house, true);
+        var h = '<div class="rf-box' + (x.late ? ' late' : '') + '">' + tag(x) + '<table class="rf-tb" style="margin-top:8px">' +
+            '<tr><td>ลูกค้า</td><td>' + esc(x.customer || '-') + '</td></tr><tr><td>เช็กเอาต์</td><td>' + esc(thDay(x.date)) + '</td></tr>' +
+            '<tr><td>ค่าประกัน</td><td>฿' + money(x.deposit) + '</td></tr><tr><td>ยอดคืน</td><td><b>฿' + money(x.refund) + '</b></td></tr>' +
+            '<tr><td>ธนาคาร</td><td>' + esc(x.bank || '-') + '</td></tr><tr><td>เลขบัญชี</td><td>' + esc(x.account || '-') + '</td></tr><tr><td>ชื่อบัญชี</td><td>' + esc(x.accName || '-') + '</td></tr>' +
+            '<tr><td>ตอนเช็กอิน / เช็กเอาต์</td><td>' + esc(x.ciMethod || '-') + ' / ' + esc(x.coMethod || '-') + (x.hkNote ? '<br><small>แม่บ้าน: ' + esc(x.hkNote) + '</small>' : '') + '</td></tr>' +
+            (x.bookingId ? '<tr><td>UID ใบจอง</td><td>' + esc(x.bookingId) + '</td></tr>' : '') +
+            (x.admin.note ? '<tr><td>หมายเหตุแอดมิน</td><td>' + esc(x.admin.note) + '</td></tr>' : '') + '</table>' +
+            (x.status === 'ตีกลับ' ? '<div class="rf-err">↩ ตีกลับโดย ' + esc(x.back.by) + ': ' + esc(x.back.reason) + '</div>' : '') +
+            '<div class="rf-hint">' + (x.admin.by ? '✅ แอดมินยืนยันโดย ' + esc(x.admin.by) : '⏳ รอแอดมินยืนยัน') + '<br>' + rvLine('หัวหน้าแม่บ้าน', x.hk) + '<br>' + rvLine('ผู้จัดการ', x.mgr) +
+            (x.paid.by ? '<br>💸 โอนแล้วโดย ' + esc(x.paid.by) + ' · ' + esc(x.paid.at) : '') + '</div></div>';
+        if (x.status !== 'จ่ายแล้ว') {
+            if (has('owner') && x.status === 'รอเจ้าของ') h += ownerBox(x);
+            if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res) h += '<div class="rf-box"><label>ผู้จัดการตรวจภาพรวม</label><div class="rf-g2"><button class="rf-btn bad" data-act="mgr-no" type="button">✕ ไม่ยืนยัน</button><button class="rf-btn ok" data-act="mgr-ok" type="button">✓ ยืนยัน</button></div>' +
+                '<label>เหตุผล (บังคับเมื่อไม่ยืนยัน)</label><textarea rows="2" class="rf-reason"></textarea><div class="rf-err"></div></div>';
+            if (has('admin')) h += adminBox(x);
+            if (has('owner') && x.stuck.length && x.status !== 'รอเจ้าของ') h += proxyBox(x);
+        }
+        h += '<details class="rf-box"><summary>ประวัติ</summary><pre class="rf-log">' + esc(x.log) + '</pre></details>';
+        $b.html(h);
+    }
+    function adminBox(x) {
+        var title = x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' ? 'แอดมินตรวจ แก้ไข แล้วยืนยันความถูกต้อง' : 'แอดมินแก้ไข (แก้แล้วต้องยืนยันใหม่ — ผลตรวจเดิมจะถูกล้าง)';
+        return '<div class="rf-box"><label style="font-size:15px">' + title + '</label>' +
+            '<label>ยอดคืน (บาท)</label><input class="rf-in" data-k="refund" inputmode="decimal" value="' + esc(x.refund) + '">' +
+            '<label>ธนาคาร</label><input class="rf-in" data-k="bank" value="' + esc(x.bank) + '">' +
+            '<label>เลขบัญชี</label><input class="rf-in" data-k="account" inputmode="numeric" value="' + esc(x.account) + '">' +
+            '<label>ชื่อบัญชี</label><input class="rf-in" data-k="accName" value="' + esc(x.accName) + '">' +
+            '<label>หมายเหตุแอดมิน (เช่น หักค่าเสียหาย)</label><textarea rows="2" class="rf-in" data-k="note">' + esc(x.admin.note && x.admin.note.indexOf('อนุมัติแทน:') === 0 ? '' : x.admin.note) + '</textarea>' +
+            '<div class="rf-g2" style="margin-top:12px"><button class="rf-btn" data-act="save" type="button">บันทึกแก้ไข</button><button class="rf-btn pri" data-act="confirm" type="button">ยืนยันความถูกต้อง</button></div><div class="rf-err"></div></div>';
+    }
+    function copyRow(label, val, show) { return '<div class="rf-copy"><div class="v"><small>' + label + '</small><b>' + esc(show || val) + '</b></div><button class="rf-btn" data-copy="' + esc(val) + '" type="button">📋 คัดลอก</button></div>'; }
+    function ownerBox(x) {
+        var s = SLIP[x.id];
+        return '<div class="rf-box"><label style="font-size:15px">โอนคืนลูกค้า แล้วแนบสลิป</label>' +
+            copyRow('เลขบัญชี (' + esc(x.bank) + ')', String(x.account).replace(/\D/g, '')) + copyRow('ยอดเงิน', String(x.refund), '฿' + money(x.refund)) + copyRow('ชื่อบัญชี', x.accName) +
+            '<label>สลิปโอน (1 รูป)</label><input type="file" accept="image/*" class="rf-file"><div class="rf-slip">' + (s ? '<img src="' + s + '" alt="สลิป">' : '') + '</div>' +
+            '<button class="rf-btn ok block" data-act="pay" type="button"' + (s ? '' : ' disabled') + '>ส่งสลิปเข้ากลุ่มทวงเงิน</button><div class="rf-err"></div>' +
+            '<div class="rf-hint">ระบบไม่เก็บรูปสลิป — ส่งเข้า Lark กลุ่มทวงเงินอย่างเดียว</div></div>';
+    }
+    function proxyBox(x) {
+        var steps = [];
+        if (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ') steps.push(['admin', 'แอดมิน']);
+        if (x.status === 'รอตรวจ') { if (!x.hk.res) steps.push(['hk', 'หัวหน้าแม่บ้าน']); if (!x.mgr.res) steps.push(['mgr', 'ผู้จัดการ']); }
+        if (!steps.length) return '';
+        return '<div class="rf-box' + (x.late ? ' late' : '') + '"><label style="font-size:15px">⚡ เจ้าของอนุมัติแทน (เมื่อคนในขั้นนั้นลา/หยุด)</label>' +
+            '<label>เหตุผล (บังคับ — แสดงในข้อความกลุ่มทวงเงิน)</label><textarea rows="2" class="rf-proxy-reason"></textarea>' +
+            '<div class="rf-g2" style="margin-top:10px">' + steps.map(function (s) { return '<button class="rf-btn bad" data-proxy="' + s[0] + '" type="button">อนุมัติแทน' + s[1] + '</button>'; }).join('') + '</div><div class="rf-err"></div></div>';
+    }
+
+    /* ---------- โหลด / ตัวเลข ---------- */
+    function load(quiet) {
+        if (BUSY || !tok()) { badge(); return; }
+        BUSY = true;
+        call('rflist').then(function (r) {
+            BUSY = false;
+            if (!r || r.status !== 'success') { if (!quiet && r && r.code !== 'AUTH') $body().html('<div class="rf-empty" style="color:var(--pl-bad)">' + esc((r && r.message) || 'โหลดไม่สำเร็จ') + '</div>'); return; }
+            DATA = r; badge(); homeCard();
+            if ($('main.refundflow').is(':visible')) render();
+        }).catch(function () { BUSY = false; if (!quiet && !DATA) $body().html('<div class="rf-empty" style="color:var(--pl-bad)">ติดต่อหลังบ้านไม่ได้</div>'); });
+    }
+    function badge() {
+        var n = DATA ? DATA.counts.mine : 0, red = DATA && has('owner') && DATA.counts.late;
+        $('.pl-badge[data-b=".refundflow"]').text(n || (red ? '!' : '')).toggle(!!(n || red)).css('background', red ? 'var(--pl-bad)' : '');
+    }
+    function homeCard() {
+        var $h = $('main.plhome .plh-body'); if (!$h.length) return;
+        if (!allowed()) { $h.find('.plh-rf').remove(); pairUp(); return; }   // การ์ดแสดงตลอดสำหรับแอดมิน/เจ้าของ (ไม่ใช่แค่ตอนมีงาน)
+        var n = DATA ? DATA.counts.mine : 0, late = DATA && has('owner') ? DATA.counts.late : 0, sub;
+        if (!tok()) sub = 'แตะเพื่อใส่ PIN เปิดเมนู';
+        else if (!DATA) sub = 'กำลังโหลด…';
+        else if (late) sub = '⚠️ เลย 14:00 ยังไม่ถึงขั้นเจ้าของ ' + late + ' บ้าน — ติดที่ ' + DATA.items.filter(function (x) { return x.late; }).map(function (x) { return x.house + ' (' + x.stuck.join(' + ') + ')'; }).join(', ');
+        else if (n) sub = 'รอคุณ ' + n + ' บ้าน · ' + DATA.items.filter(mine).map(function (x) { return x.house; }).join(', ');
+        else sub = 'ไม่มีรายการรอคุณ · ทั้งหมด ' + DATA.items.filter(function (x) { return x.status !== 'จ่ายแล้ว'; }).length + ' รายการกำลังดำเนินการ';
+        var html = '<div class="plh-card plh-rf' + (late ? ' late' : '') + '" data-go-rf="1"><i class="bi bi-cash-coin"></i><div class="m"><b>คืนเงินประกัน</b><span>' + esc(sub) + '</span></div><div class="n">' + (DATA ? (n || (late ? '!' : '0')) : '–') + '</div></div>';
+        var $old = $h.find('.plh-rf'), $stats = $h.find('.plh-stats').first();
+        if ($old.length) { $old.slice(1).remove(); $old.first().replaceWith(html); }
+        else if ($stats.length) $stats.after(html); else $h.prepend(html);
+        pairUp();
+    }
+    // การ์ดคืนเงินประกันอยู่บรรทัดเดียวกับการ์ดตรวจปฏิทิน: [ปฏิทิน | คืนเงินประกัน] → [VDO | ล็อกรอโอน]
+    // ใช้คลาส plh-rfpair (ไม่ใช่ plh-pair) เพราะ calstatus.js หา .plh-pair ตัวแรกไปจัดคู่ VDO/ล็อก
+    function pairUp() {
+        var $h = $('main.plhome .plh-body'); if (!$h.length) return;
+        var $rf = $h.find('.plh-rf').first(), $chk = $h.find('.plh-cal[data-cal="check"]').first(), $w = $h.find('.plh-rfpair');
+        $w.find('.plh-pair').each(function () { $(this).insertAfter($(this).closest('.plh-rfpair')); }); // calstatus layout() วางคู่ VDO/ล็อกต่อจากปฏิทิน → ย้ายออกมาไว้ใต้แถวเรา
+        if (!$rf.length || !$chk.length) {   // ไม่มีการ์ดปฏิทิน (หรือไม่มีการ์ดเรา) → แตกแถว การ์ดเราเต็มความกว้าง
+            $w.each(function () { var $x = $(this); $x.children().insertBefore($x); $x.remove(); });
+            return;
+        }
+        var $one = $w.first();
+        if ($one.length && $chk.parent()[0] === $one[0] && $rf.parent()[0] === $one[0] && $one.children().length === 2 && $one.children()[0] === $chk[0]) return;
+        if (!$one.length) $one = $('<div class="plh-rfpair"></div>');
+        if ($chk.parent()[0] !== $one[0]) $one.insertBefore($chk);   // ปฏิทินอยู่ในแถวเราแล้ว ห้ามแทรกแถวก่อนลูกตัวเอง (HierarchyRequestError)
+        $one.prepend($chk).append($rf);
+        $w.not($one).each(function () { var $x = $(this); $x.children().insertBefore($x); $x.remove(); });
+    }
+    function hookLayout() { if (typeof window.plhCalLayout !== 'function' || window.plhCalLayout.rf) return; var prevLayout = window.plhCalLayout; window.plhCalLayout = function () { var r = prevLayout.apply(this, arguments); pairUp(); return r; }; window.plhCalLayout.rf = 1; }   // calstatus.js โหลดหลังไฟล์นี้ → ห่อตอนหน้าโหลดเสร็จ
+    function open() {
+        var $a = $('nav.navbar .navigate-button[data-target=".refundflow"]').first();
+        VIEW = 'list';
+        if ($a.length) $a.trigger('click'); else showhidepage('.refundflow, nav');
+        $('.pl-sheet').removeClass('show');
+    }
+
+    /* ---------- ข้อมูลจำลอง (?rf_demo=1) ---------- */
+    var DEMO_ITEMS = null;
+    function demo(opt, d) {
+        var day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
+        var base = function (id, h, st, extra) { return Object.assign({ id: id, date: day, house: h, customer: 'คุณทดสอบ ' + h, deposit: 3000, refund: 3000, bank: 'กสิกรไทย', account: '1234567890', accName: 'นายทดสอบ ใจดี', ciMethod: 'โอนคืน', coMethod: 'โอนโดยแอดมิน', hkNote: '', status: st,
+            admin: { by: '', at: '', note: '' }, hk: { res: '', reason: '', by: '', at: '' }, mgr: { res: '', reason: '', by: '', at: '' }, back: { by: '', reason: '' }, paid: { by: '', at: '' }, ver: '1', rver: '1', log: 'ระบบแม่บ้าน: สร้างรายการ', late: false, stuck: [] }, extra || {}); };
+        if (!DEMO_ITEMS) DEMO_ITEMS = [
+            base('D1', 'Bubble Sea', 'รอแอดมิน', { stuck: ['แอดมิน'], late: true }),
+            base('D2', 'Pailay', 'รอตรวจ', { admin: { by: 'อ้อน', at: day + ' 13:10', note: '' }, hk: { res: 'ยืนยัน', by: 'หมวย', at: day + ' 13:20', reason: '' }, stuck: ['ผู้จัดการ'] }),
+            base('D3', 'Sunrise', 'รอเจ้าของ', { refund: 2500, admin: { by: 'อ้อน', at: day + ' 13:05', note: 'หักแก้วแตก 500' }, hk: { res: 'ยืนยัน', by: 'หมวย', at: '', reason: '' }, mgr: { res: 'อนุมัติแทน', by: 'เมย์', at: '', reason: 'ปรางลา' }, stuck: ['เจ้าของ'] }),
+            base('D4', 'Sea Time', 'ตีกลับ', { back: { by: 'ปราง (ผู้จัดการ)', reason: 'เลขบัญชีไม่ตรงกับชื่อ' }, stuck: ['แอดมิน'] }),
+            base('D5', 'Viewlay', 'จ่ายแล้ว', { paid: { by: 'เมย์', at: day + ' 13:40' } }),
+        ];
+        if (opt === 'rflist') {
+            var roles = ['admin', 'mgr', 'owner'];
+            var c = { admin: 0, mgr: 0, owner: 0, late: 0 };
+            DEMO_ITEMS.forEach(function (x) { if (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ') c.admin++; if (x.status === 'รอตรวจ' && !x.mgr.res) c.mgr++; if (x.status === 'รอเจ้าของ') c.owner++; if (x.late) c.late++; });
+            c.mine = c.admin + c.mgr + c.owner;
+            return { status: 'success', name: 'ทดลอง', roles: roles, items: DEMO_ITEMS, counts: c };
+        }
+        return { status: 'success' };
+    }
+
+    /* ---------- รูปสลิป: ย่อก่อนส่ง (ไม่เก็บที่ไหน) ---------- */
+    function shrink(file) {
+        return new Promise(function (ok, bad) {
+            var u = URL.createObjectURL(file), img = new Image();
+            img.onload = function () {
+                URL.revokeObjectURL(u);
+                var s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+                c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                ok(c.toDataURL('image/jpeg', 0.82));
+            };
+            img.onerror = function () { URL.revokeObjectURL(u); bad(new Error('เปิดรูปนี้ไม่ได้')); };
+            img.src = u;
+        });
+    }
+    function copyText(t) {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t);
+        var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); return Promise.resolve();
+    }
+    function act($btn, opt, data, okMsg) {
+        var $box = $btn.closest('.rf-box'), txt = $btn.text();
+        $box.find('.rf-err').text(''); $box.find('button').prop('disabled', true); $btn.text('กำลังบันทึก…');
+        return call(opt, data).then(function (r) {
+            if (!r || r.status !== 'success') { $box.find('.rf-err').text((r && r.message) || 'ไม่สำเร็จ'); $box.find('button').prop('disabled', false); $btn.text(txt); return false; }
+            toast(okMsg); BUSY = false; load(true); return true;
+        }).catch(function () { $box.find('.rf-err').text('ติดต่อหลังบ้านไม่ได้ ลองใหม่'); $box.find('button').prop('disabled', false); $btn.text(txt); return false; });
+    }
+
+    /* ---------- ติดตั้ง ---------- */
+    function ensure() {
+        if (!allowed()) { $('nav.navbar [data-target=".refundflow"]').closest('li').remove(); return; }
+        if (!$('#rf-css').length) $('head').append('<style id="rf-css">' + CSS + '</style>');
+        var $ul = $('nav.navbar .navbar-nav').first();
+        if ($ul.length && !$ul.find('[data-target=".refundflow"]').length) {
+            var $li = $('<li class="nav-item"><a class="nav-link navigate-button" href="#" data-bs-toggle="collapse" data-bs-target=".navbar-collapse.show" data-target=".refundflow"><i class="bi bi-cash-coin pl-ni"></i>คืนเงินประกัน<span class="pl-badge" data-b=".refundflow"></span></a></li>');
+            var $after = $ul.find('[data-target=".vdoqueue"]').closest('li');
+            if ($after.length) $after.after($li); else $ul.append($li);
+            badge();
+        }
+        if (!$('main.refundflow').length) {
+            var page = '<main class="refundflow mt-5" style="display:none"><div class="container" style="max-width:720px"><div class="rf-top"><button class="rf-btn rf-back" type="button" style="display:none"><i class="bi bi-chevron-left"></i></button><h5>คืนเงินประกัน</h5><button class="rf-btn rf-reload" type="button"><i class="bi bi-arrow-clockwise"></i></button></div><div class="rf-body"></div></div></main>';
+            if ($('main.plhome').length) $('main.plhome').first().after(page); else $('body').append(page);
+        }
+    }
+    function onShow() {
+        if (!allowed()) return;
+        if ($('main.refundflow').is(':visible')) { render(); load(!!DATA); }
+        else if ($('main.plhome').is(':visible')) { ensure(); homeCard(); load(true); }
+    }
+    var prev = window.showhidepage;
+    if (typeof prev === 'function') window.showhidepage = function () { var r = prev.apply(this, arguments); ensure(); setTimeout(onShow, 0); return r; };
+    new MutationObserver(function () {
+        if (!allowed() || !$('main.plhome .plh-body').length) return;
+        if (!$('main.plhome .plh-rf').length) { if ($('main.plhome .plh-stats').length) homeCard(); return; }
+        var $c = $('main.plhome .plh-cal[data-cal="check"]').first(), $w = $('main.plhome .plh-rfpair');
+        if ($c.length ? !$c.parent().is('.plh-rfpair') || $w.find('.plh-pair').length || $w.length > 1 : $w.length) pairUp();   // จัดใหม่เฉพาะเมื่อแถวเพี้ยน (กันวน)
+    })
+        .observe(document.body, { childList: true, subtree: true });
+    $(document).on('click', '.pl-tabbar [data-sheet], .plhome [data-sheet]', function () { setTimeout(function () { $('.pl-sheet-p [data-go=".refundflow"] i').attr('class', 'bi bi-cash-coin'); }, 0); });
+    setInterval(function () { if (allowed() && tok() && !document.hidden && $('nav.navbar').is(':visible')) load(true); }, 120000);
+
+    $(function () {
+        hookLayout();
+        ensure();
+        var d = $(document);
+        d.on('click', '[data-go-rf]', function (e) { e.preventDefault(); open(); });
+        d.on('click', 'main.refundflow .rf-card', function () { CUR = $(this).data('rf'); VIEW = 'detail'; render(); window.scrollTo(0, 0); });
+        d.on('click', 'main.refundflow .rf-back', function () { VIEW = 'list'; render(); });
+        d.on('click', 'main.refundflow .rf-reload', function () { BUSY = false; load(false); });
+        d.on('keydown', 'main.refundflow .rf-pin', function (e) { if (e.key === 'Enter') $('main.refundflow .rf-pin-go').trigger('click'); });
+        d.on('click', 'main.refundflow .rf-pin-go', function () {
+            var pin = String($('main.refundflow .rf-pin').val() || '').replace(/\D/g, ''), $b = $(this);
+            if (pin.length !== 6) { $('main.refundflow .rf-err').text('PIN 6 หลัก'); return; }
+            $b.prop('disabled', true).text('กำลังตรวจ…');
+            call('rfauth', { pin: pin, dev: localStorage.getItem('pl_dev') || 'x' }).then(function (r) {
+                if (!r || r.status !== 'success') { $('main.refundflow .rf-err').text((r && r.message) || 'เข้าไม่สำเร็จ'); $b.prop('disabled', false).text('เข้าเมนู'); return; }
+                setTok({ t: r.token, name: localStorage.getItem('name'), exp: Date.now() + 6 * 3600e3 - 60e3 });
+                DATA = null; BUSY = false; render(); load(false);
+            }).catch(function () { $('main.refundflow .rf-err').text('ติดต่อหลังบ้านไม่ได้'); $b.prop('disabled', false).text('เข้าเมนู'); });
+        });
+        d.on('click', 'main.refundflow [data-copy]', function () { var v = String($(this).data('copy')); copyText(v).then(function () { toast('คัดลอกแล้ว: ' + v); }); });
+        d.on('click', 'main.refundflow [data-act="save"], main.refundflow [data-act="confirm"]', function () {
+            var x = find(CUR); if (!x) return;
+            var v = {}; $(this).closest('.rf-box').find('.rf-in').each(function () { v[$(this).data('k')] = String($(this).val() || '').trim(); });
+            var confirm = $(this).data('act') === 'confirm';
+            act($(this), 'rfedit', { id: x.id, ver: x.ver, refund: v.refund, bank: v.bank, account: v.account, accName: v.accName, note: v.note, confirm: confirm ? '1' : '' }, confirm ? 'ยืนยันแล้ว — ส่งให้หัวหน้าแม่บ้าน + ผู้จัดการตรวจ' : 'บันทึกแล้ว');
+        });
+        d.on('click', 'main.refundflow [data-act="mgr-ok"], main.refundflow [data-act="mgr-no"]', function () {
+            var x = find(CUR); if (!x) return;
+            var no = $(this).data('act') === 'mgr-no', reason = String($(this).closest('.rf-box').find('.rf-reason').val() || '').trim();
+            if (no && !reason) { $(this).closest('.rf-box').find('.rf-err').text('ไม่ยืนยัน ต้องพิมพ์เหตุผล'); return; }
+            act($(this), 'rfreview', { id: x.id, ver: x.rver, result: no ? 'ไม่ยืนยัน' : 'ยืนยัน', reason: reason }, no ? 'ส่งกลับแอดมินแล้ว' : 'ยืนยันแล้ว');
+        });
+        d.on('click', 'main.refundflow [data-proxy]', function () {
+            var x = find(CUR); if (!x) return;
+            var reason = String($(this).closest('.rf-box').find('.rf-proxy-reason').val() || '').trim();
+            if (!reason) { $(this).closest('.rf-box').find('.rf-err').text('พิมพ์เหตุผลก่อน (เช่น ปรางลาวันนี้)'); return; }
+            act($(this), 'rfoverride', { id: x.id, ver: x.ver, step: $(this).data('proxy'), reason: reason }, 'อนุมัติแทนแล้ว');
+        });
+        d.on('change', 'main.refundflow .rf-file', function () {
+            var f = this.files && this.files[0], x = find(CUR); if (!f || !x) return;
+            shrink(f).then(function (data) { SLIP[x.id] = data; render(); }).catch(function (e) { toast(e.message, 'error'); });
+        });
+        d.on('click', 'main.refundflow [data-act="pay"]', function () {
+            var x = find(CUR); if (!x || !SLIP[x.id]) return;
+            var $btn = $(this);
+            act($btn, 'rfpay', { id: x.id, ver: x.ver, slip: SLIP[x.id] }, 'ส่งสลิปเข้ากลุ่มทวงเงินแล้ว').then(function (ok) { if (ok) delete SLIP[x.id]; });
+        });
+    });
+})();
