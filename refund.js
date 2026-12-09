@@ -3,7 +3,7 @@
  * แอดมิน: แก้ทุกช่อง → "ยืนยันความถูกต้อง" · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (หัวหน้าแม่บ้านตรวจในเว็บแม่บ้านพร้อมกัน)
  * เจ้าของ: ปุ่มคัดลอก เลขบัญชี/ยอด/ชื่อ → แนบสลิป 1 รูป/บ้าน → ส่งเข้า Lark กลุ่มทวงเงิน · อนุมัติแทนขั้นที่ค้าง (บังคับเหตุผล)
  * เลย 14:00 ของวันรายการแต่ยังไม่ถึงรอเจ้าของ = ป้ายแดง "ติดที่ ..."
- * สิทธิ์ = คอลัมน์ "คืนประกัน" แท็บ userlogin · ขอ PIN อีกครั้ง (token 6 ชม. เก็บในเครื่อง) · ถอด = ลบ script นี้ใน index.html */
+ * สิทธิ์ = คอลัมน์ "คืนประกัน" แท็บ userlogin · ใช้ PIN ตอนล็อกอินเว็บจอง (ดัก opt=loginpin แบบ expense.js) ขอ token 30 วันเอง · ล็อกอินด้วยชื่อผู้ใช้/รหัสผ่าน หรือ token หมด = ถาม PIN ในเมนูครั้งเดียว · ถอด = ลบ script นี้ใน index.html */
 (function () {
     'use strict';
     if (!window.jQuery) return;
@@ -19,6 +19,26 @@
     function thDay(ymd) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || ''); return m ? (+m[3]) + ' ' + MON[+m[2] - 1] + ' ' + (+m[1] + 543) : (ymd || ''); }
     function house(name) { var h = window.pailayHouse ? window.pailayHouse(name) : { short: name, c: '#dfe7ec' }; return { s: h.s || String(h.short || name).replace(/\s+/g, '').slice(0, 2).toUpperCase(), c: h.c || '#dfe7ec' }; }
     function tok() { if (DEMO) return { t: 'demo', name: 'demo' }; try { var t = JSON.parse(localStorage.getItem(TK) || 'null'); if (t && t.t && t.name === localStorage.getItem('name') && t.exp > Date.now()) return t; } catch (e) {} return null; }
+    function saveTok(r) { setTok({ t: r.token, name: r.name || localStorage.getItem('name'), exp: (Number(r.exp) || Date.now() + 864e5) - 60e3 }); }
+    // ล็อกอินเว็บจองด้วย PIN สำเร็จ → ขอ token เมนูคืนเงินประกันด้วย PIN เดียวกันเบื้องหลัง (ไม่ต้องใส่ซ้ำ) · ไม่มีสิทธิ์ = เงียบ
+    (function () {
+        var raw = window.fetch && window.fetch.bind(window); if (!raw) return;
+        window.fetch = function (url, opts) {
+            var p = raw.apply(window, arguments);
+            try {
+                var b = opts && opts.body;
+                if (!DEMO && b && typeof b.get === 'function' && b.get('opt') === 'loginpin') {
+                    var pin = String(b.get('pin') || '');
+                    p.then(function (r) { return r.clone().json(); }).then(function (res) {
+                        if (!res || res.status !== 'success') return;
+                        return raw(scriptUrl, { method: 'POST', body: new URLSearchParams({ opt: 'rfauth', pin: pin, dev: localStorage.getItem('pl_dev') || 'x' }), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+                            .then(function (r) { return r.json(); }).then(function (r) { if (r && r.status === 'success') { saveTok(r); DATA = null; setTimeout(onShow, 300); } });
+                    }).catch(function () {});
+                }
+            } catch (e) {}
+            return p;
+        };
+    })();
     function setTok(t) { try { if (t) localStorage.setItem(TK, JSON.stringify(t)); else localStorage.removeItem(TK); } catch (e) {} }
     function allowed() { if (DEMO) return true; var v = String(localStorage.getItem('values') || '').toLowerCase(); return v === 'admin' || v === 'owner'; }
     function has(r) { return !!(DATA && DATA.roles && DATA.roles.indexOf(r) >= 0); }
@@ -102,7 +122,7 @@
     function renderPin($b) {
         head('คืนเงินประกัน');
         $b.html('<div class="rf-box"><label>ใส่ PIN 6 หลักของคุณเพื่อเปิดเมนูคืนเงินประกัน</label><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="rf-pin">' +
-            '<button class="rf-btn pri block rf-pin-go" type="button">เข้าเมนู</button><div class="rf-err"></div><div class="rf-hint">จำไว้ในเครื่องนี้ 6 ชั่วโมง · สิทธิ์ตั้งในแท็บ userlogin คอลัมน์ "คืนประกัน"</div></div>');
+            '<button class="rf-btn pri block rf-pin-go" type="button">เข้าเมนู</button><div class="rf-err"></div><div class="rf-hint">ใส่ครั้งเดียว จำไว้ในเครื่องนี้ 30 วัน (ครั้งหน้าล็อกอินเว็บจองด้วย PIN จะเข้าให้เอง) · สิทธิ์ตั้งในแท็บ userlogin คอลัมน์ "คืนประกัน"</div></div>');
     }
     function renderDetail($b, x) {
         head('บ้าน ' + x.house, true);
@@ -174,7 +194,7 @@
         var $h = $('main.plhome .plh-body'); if (!$h.length) return;
         if (!allowed()) { $h.find('.plh-rf').remove(); pairUp(); return; }   // การ์ดแสดงตลอดสำหรับแอดมิน/เจ้าของ (ไม่ใช่แค่ตอนมีงาน)
         var n = DATA ? DATA.counts.mine : 0, late = DATA && has('owner') ? DATA.counts.late : 0, sub;
-        if (!tok()) sub = 'แตะเพื่อใส่ PIN เปิดเมนู';
+        if (!tok()) sub = 'แตะเพื่อเปิดเมนู (ใส่ PIN ครั้งเดียว)';
         else if (!DATA) sub = 'กำลังโหลด…';
         else if (late) sub = '⚠️ เลย 14:00 ยังไม่ถึงขั้นเจ้าของ ' + late + ' บ้าน — ติดที่ ' + DATA.items.filter(function (x) { return x.late; }).map(function (x) { return x.house + ' (' + x.stuck.join(' + ') + ')'; }).join(', ');
         else if (n) sub = 'รอคุณ ' + n + ' บ้าน · ' + DATA.items.filter(mine).map(function (x) { return x.house; }).join(', ');
@@ -309,7 +329,7 @@
             $b.prop('disabled', true).text('กำลังตรวจ…');
             call('rfauth', { pin: pin, dev: localStorage.getItem('pl_dev') || 'x' }).then(function (r) {
                 if (!r || r.status !== 'success') { $('main.refundflow .rf-err').text((r && r.message) || 'เข้าไม่สำเร็จ'); $b.prop('disabled', false).text('เข้าเมนู'); return; }
-                setTok({ t: r.token, name: localStorage.getItem('name'), exp: Date.now() + 6 * 3600e3 - 60e3 });
+                saveTok(r);
                 DATA = null; BUSY = false; render(); load(false);
             }).catch(function () { $('main.refundflow .rf-err').text('ติดต่อหลังบ้านไม่ได้'); $b.prop('disabled', false).text('เข้าเมนู'); });
         });
