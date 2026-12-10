@@ -68,6 +68,7 @@
         '.rf-g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.rf-err{color:var(--pl-bad);font-size:14px;margin-top:10px;font-weight:600}.rf-hint{font-size:12.5px;color:var(--pl-muted);margin-top:8px}' +
         '.rf-slip img{max-width:100%;max-height:320px;border-radius:12px;margin-top:8px;display:block}.rf-log{white-space:pre-wrap;font-size:12.5px;color:var(--pl-muted);margin:0}' +
         '.rf-alert{background:var(--pl-bad);color:#fff;border-radius:14px;padding:10px 14px;margin-bottom:10px;font-weight:600}' +
+        '.rf-tb textarea.rf-note{width:100%;border:1px solid var(--pl-line);border-radius:10px;padding:8px 10px;font-size:15px;background:var(--pl-card,#fff);color:var(--pl-text)}' +
         '.rf-empty{text-align:center;color:var(--pl-muted);padding:22px 0;font-size:14px}' +
         '.plh-rf{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;cursor:pointer}.plh-rf i{font-size:22px;color:var(--pl-blue)}.plh-rf .m{flex:1}.plh-rf .m b{display:block}.plh-rf .m span{font-size:12.5px;color:var(--pl-muted)}.plh-rf .n{font-size:24px;font-weight:700}' +
         '.plh-rfpair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:stretch}.plh-rfpair>.plh-card{margin:0!important;min-width:0;position:relative;padding:10px 40px 10px 12px}' +
@@ -132,7 +133,7 @@
             '<tr><td>ธนาคาร</td><td>' + esc(x.bank || '-') + '</td></tr><tr><td>เลขบัญชี</td><td>' + esc(x.account || '-') + '</td></tr><tr><td>ชื่อบัญชี</td><td>' + esc(x.accName || '-') + '</td></tr>' +
             '<tr><td>ตอนเช็กอิน / เช็กเอาต์</td><td>' + esc(x.ciMethod || '-') + ' / ' + esc(x.coMethod || '-') + (x.hkNote ? '<br><small>แม่บ้าน: ' + esc(x.hkNote) + '</small>' : '') + '</td></tr>' +
             (x.bookingId ? '<tr><td>UID ใบจอง</td><td>' + esc(x.bookingId) + '</td></tr>' : '') +
-            (x.admin.note ? '<tr><td>หมายเหตุแอดมิน</td><td>' + esc(x.admin.note) + '</td></tr>' : '') + '</table>' +
+            '<tr><td>หมายเหตุแอดมิน</td><td>' + (noteInline(x) ? '<textarea rows="3" class="rf-in rf-note" data-k="note" placeholder="เช่น ค่าอาหารเช้า 1,100 ชำระแล้ว · หักค่าที่นอนเลอะสี 2,500 — แจ้งเจ้าของ/หัวหน้าแม่บ้าน/ผู้จัดการ">' + esc(noteVal(x)) + '</textarea>' : (x.admin.note ? esc(x.admin.note).replace(/\n/g, '<br>') : '-')) + '</td></tr></table>' +
             (x.status === 'ตีกลับ' ? '<div class="rf-err">↩ ตีกลับโดย ' + esc(x.back.by) + ': ' + esc(x.back.reason) + '</div>' : '') +
             '<div class="rf-hint">' + (x.admin.by ? '✅ แอดมินยืนยันโดย ' + esc(x.admin.by) : '⏳ รอแอดมินยืนยัน') + '<br>' + rvLine('หัวหน้าแม่บ้าน', x.hk) + '<br>' + rvLine('ผู้จัดการ', x.mgr) +
             (x.paid.by ? '<br>💸 โอนแล้วโดย ' + esc(x.paid.by) + ' · ' + esc(x.paid.at) : '') + '</div></div>';
@@ -146,6 +147,9 @@
         h += '<details class="rf-box"><summary>ประวัติ</summary><pre class="rf-log">' + esc(x.log) + '</pre></details>';
         $b.html(h);
     }
+    // หมายเหตุแอดมิน: กรอบพิมพ์อยู่ใต้ UID ใบจอง (ตอนแอดมินตรวจ รอแอดมิน/ตีกลับ) · คนอื่น/หลังยืนยัน = แสดงข้อความ
+    function noteInline(x) { return has('admin') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ'); }
+    function noteVal(x) { return x.admin.note && x.admin.note.indexOf('อนุมัติแทน:') === 0 ? '' : (x.admin.note || ''); }
     function adminBox(x) {
         var title = x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' ? 'แอดมินตรวจ แก้ไข แล้วยืนยันความถูกต้อง' : 'แอดมินแก้ไข (แก้แล้วต้องยืนยันใหม่ — ผลตรวจเดิมจะถูกล้าง)';
         return '<div class="rf-box"><label style="font-size:15px">' + title + '</label>' +
@@ -153,7 +157,7 @@
             '<label>ธนาคาร</label><input class="rf-in" data-k="bank" value="' + esc(x.bank) + '">' +
             '<label>เลขบัญชี</label><input class="rf-in" data-k="account" inputmode="numeric" value="' + esc(x.account) + '">' +
             '<label>ชื่อบัญชี</label><input class="rf-in" data-k="accName" value="' + esc(x.accName) + '">' +
-            '<label>หมายเหตุแอดมิน (เช่น หักค่าเสียหาย)</label><textarea rows="2" class="rf-in" data-k="note">' + esc(x.admin.note && x.admin.note.indexOf('อนุมัติแทน:') === 0 ? '' : x.admin.note) + '</textarea>' +
+            (noteInline(x) ? '<div class="rf-hint">หมายเหตุแอดมิน พิมพ์ในกรอบใต้ UID ใบจองด้านบน</div>' : '<label>หมายเหตุแอดมิน</label><textarea rows="3" class="rf-in" data-k="note">' + esc(noteVal(x)) + '</textarea>') +
             '<div class="rf-g2" style="margin-top:12px"><button class="rf-btn" data-act="save" type="button">บันทึกแก้ไข</button><button class="rf-btn pri" data-act="confirm" type="button">ยืนยันความถูกต้อง</button></div><div class="rf-err"></div></div>';
     }
     function copyRow(label, val, show) { return '<div class="rf-copy"><div class="v"><small>' + label + '</small><b>' + esc(show || val) + '</b></div><button class="rf-btn" data-copy="' + esc(val) + '" type="button">📋 คัดลอก</button></div>'; }
@@ -336,7 +340,7 @@
         d.on('click', 'main.refundflow [data-copy]', function () { var v = String($(this).data('copy')); copyText(v).then(function () { toast('คัดลอกแล้ว: ' + v); }); });
         d.on('click', 'main.refundflow [data-act="save"], main.refundflow [data-act="confirm"]', function () {
             var x = find(CUR); if (!x) return;
-            var v = {}; $(this).closest('.rf-box').find('.rf-in').each(function () { v[$(this).data('k')] = String($(this).val() || '').trim(); });
+            var v = {}; $('main.refundflow .rf-in').each(function () { v[$(this).data('k')] = String($(this).val() || '').trim(); });
             var confirm = $(this).data('act') === 'confirm';
             act($(this), 'rfedit', { id: x.id, ver: x.ver, refund: v.refund, bank: v.bank, account: v.account, accName: v.accName, note: v.note, confirm: confirm ? '1' : '' }, confirm ? 'ยืนยันแล้ว — ส่งให้หัวหน้าแม่บ้าน + ผู้จัดการตรวจ' : 'บันทึกแล้ว');
         });
