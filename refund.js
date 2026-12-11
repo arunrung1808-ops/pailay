@@ -1,7 +1,11 @@
 /* refund.js — เมนู "คืนเงินประกัน" (ของเรา, 8 ธ.ค. 2569) · หลังบ้าน deposit.js (opt=rfauth/rflist/rfedit/rfreview/rfoverride/rfpay)
  * v2 (11 ธ.ค. 2569): รายการมาจากระบบแม่บ้านทีละหลังตอนแม่บ้านเช็กเอาต์ (ไม่ได้คืนเงินสด)
  * การเงิน (บทบาทเดิม แอดมิน): แก้ช่อง + ติ๊ก "หักค่าประกัน" (ยอด + หมายเหตุบังคับ → ยอดสุทธิ) → "บันทึก · ตรวจแล้ว" ทีละหลัง
- *   → "ส่งต่อทั้งหมด" ของวันนั้น (กดได้เมื่อเช็กเอาต์ครบทุกหลัง + ตรวจแล้วครบ · ส่งทีละหลังไม่ได้) · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (หัวหน้าแม่บ้านตรวจในเว็บแม่บ้านพร้อมกัน)
+ *   → "ส่งต่อทั้งหมด" ของวันนั้น (กดได้เมื่อเช็กเอาต์ครบทุกหลัง + ตรวจแล้วครบ · ส่งทีละหลังไม่ได้)
+ * v2 ง: เจ้าของเลือก "คืนเงินผ่านบัญชี" + วันที่โอน + สลิป → หลังบ้าน Check Out + ใบสรุปอัตโนมัติ · ไม่เข้าเงื่อนไข (หักค่าประกัน/ยอดไม่ตรง/ไม่มี UID…)
+ * เจ้าของ: ไทม์ไลน์ทุกหลังทุกขั้น (แม่บ้านเช็กเอาต์ → การเงินตรวจ → ส่งต่อ → หัวหน้าแม่บ้าน/ผู้จัดการ → เจ้าของโอน → Check Out ใบจอง) ในหน้ารายการ + รายละเอียด
+ *   ทำแทนได้ทุกจุด: แก้/ตรวจแทนการเงิน · ส่งต่อทั้งหมดแทน (ข้ามเงื่อนไขเช็กเอาต์ไม่ครบได้ บังคับเหตุผล) · อนุมัติแทนรายหลัง · เปิดฟอร์ม Check Out
+ *   = "รอแอดมิน" → การเงินกด "เปิดฟอร์ม Check Out" หรือกด Check Out ที่การ์ดใบจองเอง → ฟอร์มเติมวันที่/บัญชี/ยอด/หมายเหตุ/สลิปให้ (#slipurl) · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (หัวหน้าแม่บ้านตรวจในเว็บแม่บ้านพร้อมกัน)
  * เจ้าของ: ปุ่มคัดลอก เลขบัญชี/ยอด/ชื่อ → แนบสลิป 1 รูป/บ้าน → ส่งเข้า Lark กลุ่มทวงเงิน · อนุมัติแทนขั้นที่ค้าง (บังคับเหตุผล)
  * เลย 14:00 ของวันรายการแต่ยังไม่ถึงรอเจ้าของ = ป้ายแดง "ติดที่ ..."
  * สิทธิ์ = คอลัมน์ "คืนประกัน" แท็บ userlogin · ใช้ PIN ตอนล็อกอินเว็บจอง (ดัก opt=loginpin แบบ expense.js) ขอ token 30 วันเอง · ล็อกอินด้วยชื่อผู้ใช้/รหัสผ่าน หรือ token หมด = ถาม PIN ในเมนูครั้งเดียว · ถอด = ลบ script นี้ใน index.html */
@@ -10,7 +14,7 @@
     if (!window.jQuery) return;
     var $ = window.jQuery;
     var DEMO = /[?&]rf_demo=1/.test(location.search);   // ?rf_demo=1 = ข้อมูลจำลอง ดูหน้าตา (ไม่เรียกหลังบ้าน)
-    var TK = 'pl_rf_tok', DATA = null, VIEW = 'list', CUR = null, BUSY = false, SLIP = {};
+    var TK = 'pl_rf_tok', DATA = null, VIEW = 'list', CUR = null, BUSY = false, SLIP = {}, PAY = {};
     var MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
     var ROLE_TH = { admin: 'การเงิน', mgr: 'ผู้จัดการ', owner: 'เจ้าของ' };
     var ST_TH = { 'รอแอดมิน': 'รอการเงิน' };
@@ -76,6 +80,9 @@
         '.rf-ded{display:flex;align-items:center;gap:8px;margin-top:14px;font-weight:600;font-size:14px}.rf-box .rf-ded input{width:20px;height:20px;margin:0}' +
         '.rf-net{display:flex;justify-content:space-between;align-items:center;background:var(--pl-ice);border-radius:12px;padding:10px 12px;margin-top:12px;font-weight:700}.rf-net b{font-size:20px;color:var(--pl-blue)}' +
         '.rf-amt small{display:block;font-size:11.5px;font-weight:600;color:var(--pl-bad)}' +
+        '.rf-st{display:flex;gap:3px;margin-top:7px}.rf-st i{flex:1;height:6px;border-radius:3px;background:var(--pl-line,#dfe7ec)}.rf-st i.done{background:#22a35a}.rf-st i.proxy{background:#f08c00}.rf-st i.cur{background:var(--pl-blue)}.rf-st i.bad{background:var(--pl-bad)}.rf-st i.skip{background:#b8c4cc}' +
+        '.rf-tl{list-style:none;margin:6px 0 0;padding:0}.rf-tl li{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--pl-line);font-size:14px}.rf-tl li:last-child{border:0}.rf-tl .ic{flex:none;width:24px;text-align:center}.rf-tl .tx{flex:1;min-width:0}.rf-tl small{display:block;color:var(--pl-muted);font-size:12.5px;word-break:break-word}.rf-tl li.cur{font-weight:700;color:var(--pl-blue)}.rf-tl li.wait{color:var(--pl-muted)}.rf-tl li.bad{color:var(--pl-bad);font-weight:700}' +
+        '.rf-trow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--pl-line);cursor:pointer}.rf-trow:last-of-type{border-bottom:0}.rf-trow .h{flex:none;width:92px;font-weight:700;font-size:14px}.rf-trow .b{flex:1;min-width:0}.rf-trow .b small{display:block;font-size:12px;color:var(--pl-muted)}.rf-trow .b .rf-st{margin-top:3px}' +
         '.plh-rf{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;cursor:pointer}.plh-rf i{font-size:22px;color:var(--pl-blue)}.plh-rf .m{flex:1}.plh-rf .m b{display:block}.plh-rf .m span{font-size:12.5px;color:var(--pl-muted)}.plh-rf .n{font-size:24px;font-weight:700}' +
         '.plh-rfpair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:stretch}.plh-rfpair>.plh-card{margin:0!important;min-width:0;position:relative;padding:10px 40px 10px 12px}' +
         '.plh-rfpair .plh-cal .top{display:block}.plh-rfpair .plh-cal .top>i,.plh-rfpair>.plh-rf>i{display:none}.plh-rfpair .n{position:absolute;top:8px;right:12px;font-size:20px}.plh-rfpair .m b{font-size:14px}.plh-rfpair .m span{display:block}.plh-rfpair .m span:empty{display:none}' +
@@ -84,8 +91,9 @@
 
     /* ---------- ข้อมูลช่วย ---------- */
     function find(id) { var a = DATA ? DATA.items : []; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
+    function coWait(x) { return x.status === 'จ่ายแล้ว' && String(x.co || '').indexOf('รอแอดมิน') === 0; }
     function mine(x) {
-        if (has('admin') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ')) return true;
+        if (has('admin') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' || coWait(x))) return true;
         if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res) return true;
         if (has('owner') && x.status === 'รอเจ้าของ') return true;
         return false;
@@ -93,7 +101,8 @@
     function tag(x) {
         var t = '';
         if (x.late) t += '<span class="rf-tag r">เลย 14:00 · ติดที่ ' + esc(x.stuck.join(' + ')) + '</span>';
-        if (x.status === 'จ่ายแล้ว') return t + '<span class="rf-tag ok">จ่ายแล้ว</span>';
+        if (coWait(x)) return t + '<span class="rf-tag ok">จ่ายแล้ว</span><span class="rf-tag w">รอการเงินกด Check Out ในใบจอง</span>';
+        if (x.status === 'จ่ายแล้ว') return t + '<span class="rf-tag ok">จ่ายแล้ว' + (/^อัตโนมัติ/.test(x.co || '') ? ' · Check Out อัตโนมัติ' : '') + '</span>';
         if (x.status === 'รอเจ้าของ') return t + '<span class="rf-tag i">รอเจ้าของโอน</span>';
         if (x.status === 'ตีกลับ') return t + '<span class="rf-tag no">ตีกลับ' + (x.fin && x.fin.at ? ' · แก้แล้ว รอส่งต่อ' : '') + '</span>';
         if (x.status === 'รอตรวจ') return t + '<span class="rf-tag w">รอตรวจ · ' + esc(x.stuck.join(' + ')) + '</span>';
@@ -103,9 +112,32 @@
     function card(x) {
         var h = house(x.house);
         return '<div class="rf-card' + (x.late ? ' late' : '') + '" data-rf="' + esc(x.id) + '"><div class="rf-dot" style="background:' + h.c + '">' + esc(h.s) + '</div>' +
-            '<div class="rf-m"><b>' + esc(x.house) + ' · ' + esc(x.customer || '-') + '</b><span>' + tag(x) + 'เช็กเอาต์ ' + esc(thDay(x.date)) + '</span></div><div class="rf-amt">฿' + money(net(x)) + (x.deduct ? '<small>หัก ฿' + money(x.deduct) + '</small>' : '') + '</div></div>';
+            '<div class="rf-m"><b>' + esc(x.house) + ' · ' + esc(x.customer || '-') + '</b><span>' + tag(x) + 'เช็กเอาต์ ' + esc(thDay(x.date)) + (has('owner') ? stepBar(x) : '') + '</span></div><div class="rf-amt">฿' + money(net(x)) + (x.deduct ? '<small>หัก ฿' + money(x.deduct) + '</small>' : '') + '</div></div>';
     }
     function net(x) { return x.net != null ? x.net : Math.max(0, (x.refund || 0) - (x.deduct || 0)); }
+    function canFin() { return has('admin') || has('owner'); }   // เจ้าของทำแทนการเงินได้
+    function hm(t) { return String(t || '').slice(11, 16); }
+    // ไทม์ไลน์ 7 ขั้นของรายการ (สถานะ done / proxy / cur / bad / wait / skip)
+    function steps(x) {
+        var st = x.status, sent = st !== 'รอแอดมิน' && st !== 'ตีกลับ', finDone = !!(x.fin && x.fin.at) || sent, past = st === 'รอเจ้าของ' || st === 'จ่ายแล้ว';
+        var who = function (by, at) { return by ? by + (at ? ' · ' + hm(at) : '') : ''; };
+        var rv = function (l, v) { return { l: l, s: v.res === 'ไม่ยืนยัน' ? 'bad' : v.res === 'อนุมัติแทน' ? 'proxy' : v.res || past ? 'done' : st === 'รอตรวจ' ? 'cur' : 'wait', t: v.res ? v.res + ' · ' + who(v.by, v.at) + (v.reason ? ' — ' + v.reason : '') : '' }; };
+        var co = String(x.co || '');
+        return [
+            { l: 'แม่บ้านเช็กเอาต์', s: 'done', t: x.created ? 'ส่งเข้าระบบ ' + hm(x.created) + (x.hkNote ? ' · ' + x.hkNote : '') : '' },
+            { l: 'การเงินตรวจ', s: st === 'ตีกลับ' ? 'bad' : finDone ? 'done' : 'cur', t: st === 'ตีกลับ' ? 'ตีกลับโดย ' + x.back.by + ' — ' + x.back.reason : x.fin && x.fin.at ? who(x.fin.by, x.fin.at) + (x.deduct ? ' · หัก ฿' + money(x.deduct) + ' (' + x.dedReason + ')' : '') : '' },
+            { l: 'ส่งต่อ (หัวหน้าแม่บ้าน + ผู้จัดการ)', s: sent ? (/อนุมัติแทน/.test(x.admin.by) ? 'proxy' : 'done') : finDone && st !== 'ตีกลับ' ? 'cur' : 'wait', t: sent ? who(x.admin.by, x.admin.at) : '' },
+            rv('หัวหน้าแม่บ้านตรวจ', x.hk), rv('ผู้จัดการตรวจ', x.mgr),
+            { l: 'เจ้าของโอน ฿' + money(net(x)), s: st === 'จ่ายแล้ว' ? 'done' : st === 'รอเจ้าของ' ? 'cur' : 'wait', t: x.paid.by ? who(x.paid.by, x.paid.at) + (x.paidAcct ? ' · จาก ' + x.paidAcct : '') : '' },
+            { l: 'Check Out + ใบสรุปในใบจอง', s: st !== 'จ่ายแล้ว' ? 'wait' : /^รอแอดมิน/.test(co) ? 'cur' : /^ข้าม/.test(co) ? 'skip' : 'done', t: co },
+        ];
+    }
+    function stepBar(x) { return '<div class="rf-st">' + steps(x).map(function (p) { return '<i class="' + p.s + '" title="' + esc(p.l) + '"></i>'; }).join('') + '</div>'; }
+    function stepNow(x) { var a = steps(x); for (var i = 0; i < a.length; i++) if (a[i].s === 'cur' || a[i].s === 'bad') return (a[i].s === 'bad' ? '↩ ' : 'ถึง: ') + a[i].l; return x.status === 'จ่ายแล้ว' ? 'เสร็จครบ' : ''; }
+    function timeline(x) {
+        var IC = { done: '✅', proxy: '⚡', cur: '⏳', bad: '❌', wait: '○', skip: '➖' };
+        return '<ul class="rf-tl">' + steps(x).map(function (p) { return '<li class="' + p.s + '"><span class="ic">' + IC[p.s] + '</span><span class="tx">' + esc(p.l) + (p.t ? '<small>' + esc(p.t) + '</small>' : '') + '</span></li>'; }).join('') + '</ul>';
+    }
     function rvLine(label, v) {
         if (!v.res) return '⏳ ' + label + ' รอตรวจ';
         return (v.res === 'ไม่ยืนยัน' ? '❌ ' : v.res === 'อนุมัติแทน' ? '⚡ ' : '✅ ') + label + ' ' + esc(v.res) + ' โดย ' + esc(v.by) + (v.at ? ' · ' + esc(v.at.slice(5)) : '') + (v.reason ? '<br><small>' + esc(v.reason) + '</small>' : '');
@@ -123,7 +155,8 @@
         var my = DATA.items.filter(mine), lateOpen = DATA.items.filter(function (x) { return x.late; });
         var h = '<div class="rf-hint" style="margin-top:0">' + esc(DATA.name) + ' · ' + DATA.roles.map(function (r) { return ROLE_TH[r]; }).join(', ') + '</div>';
         if (has('owner') && lateOpen.length) h += '<div class="rf-alert">⚠️ เลย 14:00 ยังไม่ถึงขั้นเจ้าของ ' + lateOpen.length + ' บ้าน — ' + esc(lateOpen.map(function (x) { return x.house + ' (ติดที่ ' + x.stuck.join(' + ') + ')'; }).join(', ')) + '<br><small>เปิดรายการเพื่อ "อนุมัติแทน" หรือตามคนสำรอง</small></div>';
-        if (has('admin')) h += (DATA.days || []).map(dayBox).join('');
+        if (has('owner')) h += (DATA.days || []).map(ownerDay).join('');
+        else if (has('admin')) h += (DATA.days || []).filter(function (d) { return d.pending; }).map(dayBox).join('');
         var mgrMine = my.filter(function (x) { return x.status === 'รอตรวจ'; });
         if (has('mgr') && mgrMine.length > 1) h += '<button class="rf-btn ok block" data-act="mgr-all" type="button" style="margin-bottom:6px">✓ ยืนยันทั้งหมด ' + mgrMine.length + ' บ้าน (' + esc(mgrMine.map(function (x) { return x.house; }).join(', ')) + ')</button>';
         h += '<div class="rf-sec">งานของคุณ ' + my.length + '</div>' + (my.length ? my.map(card).join('') : '<div class="rf-empty">ไม่มีรายการรอคุณ</div>');
@@ -140,6 +173,26 @@
             '<button class="rf-btn pri block" data-sendall="' + esc(d.date) + '" type="button"' + (d.ready ? '' : ' disabled') + '>ส่งต่อทั้งหมด ' + mine.length + ' บ้าน → หัวหน้าแม่บ้าน + ผู้จัดการ</button>' +
             (d.ready ? '' : '<div class="rf-hint" style="color:var(--pl-bad)">ยังส่งต่อไม่ได้ — ' + esc(d.why) + '</div>') + '<div class="rf-err"></div></div>';
     }
+    // เจ้าของ: ไทม์ไลน์ทุกหลังของวัน (รวมบ้านที่ยังไม่เช็กเอาต์/คืนเงินสด) + ส่งต่อทั้งหมดแทน
+    function ownerDay(d) {
+        var items = DATA.items.filter(function (x) { return x.date === d.date; }), lc = function (s) { return String(s || '').toLowerCase(); };
+        var houses = (d.houses || []).slice();
+        items.forEach(function (x) { if (!houses.some(function (h) { return lc(h) === lc(x.house); })) houses.push(x.house); });
+        var row = function (h) {
+            var x = items.filter(function (i) { return lc(i.house) === lc(h); })[0];
+            if (x) return '<div class="rf-trow" data-rf="' + esc(x.id) + '"><span class="h">' + esc(h) + '</span><span class="b">' + stepBar(x) + '<small>' + esc(stepNow(x)) + ' · ฿' + money(net(x)) + '</small></span></div>';
+            var cash = (d.cash || []).some(function (c) { return lc(c) === lc(h); }), miss = (d.missing || []).some(function (c) { return lc(c) === lc(h); });
+            return '<div class="rf-trow" style="cursor:default"><span class="h">' + esc(h) + '</span><span class="b"><div class="rf-st"><i class="' + (cash ? 'done' : 'cur') + '"></i>' + new Array(7).join('<i class="' + (cash ? 'skip' : '') + '"></i>') + '</div><small>' +
+                (cash ? 'คืนเงินสดตอนเช็กเอาต์แล้ว (ไม่เข้าโฟลว์)' : miss ? '⏳ แม่บ้านยังไม่เช็กเอาต์' : '⏳ รอรายการจากระบบแม่บ้าน') + '</small></span></div>';
+        };
+        var h = '<div class="rf-box rf-day"><b>🗓️ ไทม์ไลน์ เช็กเอาต์ ' + esc(thDay(d.date)) + '</b><div class="rf-hint" style="margin-top:2px">' + (houses.length ? houses.length + ' บ้าน' : 'ยังไม่มีบ้าน') + (d.at ? ' · สถานะแม่บ้านอัปเดต ' + esc(String(d.at).slice(11)) : '') + ' · แตะบ้านเพื่อดูรายละเอียด/ทำแทน</div>' + houses.map(row).join('');
+        if (d.pending) {
+            h += d.ready ? '<button class="rf-btn pri block" data-sendall="' + esc(d.date) + '" type="button">ส่งต่อทั้งหมด ' + d.pending + ' บ้าน (ทำแทนการเงิน)</button>'
+                : '<div class="rf-hint" style="color:var(--pl-bad)">การเงินยังส่งต่อไม่ได้ — ' + esc(d.why) + '</div><label style="margin-top:10px">⚡ ส่งต่อแทน ข้ามเงื่อนไข (เหตุผล บังคับ)</label><textarea rows="2" class="rf-force-reason" placeholder="เช่น Pailay ลูกค้าขยายเวลา"></textarea>' +
+                  '<button class="rf-btn bad block" data-force="' + esc(d.date) + '" type="button">⚡ ส่งต่อ ' + d.pending + ' บ้านที่พร้อมตอนนี้ แทนการเงิน</button>';
+        }
+        return h + '<div class="rf-err"></div></div>';
+    }
     function renderPin($b) {
         head('คืนเงินประกัน');
         $b.html('<div class="rf-box"><label>ใส่ PIN 6 หลักของคุณเพื่อเปิดเมนูคืนเงินประกัน</label><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="rf-pin">' +
@@ -147,7 +200,8 @@
     }
     function renderDetail($b, x) {
         head('บ้าน ' + x.house, true);
-        var h = '<div class="rf-box' + (x.late ? ' late' : '') + '">' + tag(x) + '<table class="rf-tb" style="margin-top:8px">' +
+        var h = '<div class="rf-box"><label style="font-size:15px;margin:0">ไทม์ไลน์</label>' + timeline(x) + '</div>' +
+            '<div class="rf-box' + (x.late ? ' late' : '') + '">' + tag(x) + '<table class="rf-tb" style="margin-top:8px">' +
             '<tr><td>ลูกค้า</td><td>' + esc(x.customer || '-') + '</td></tr><tr><td>เช็กเอาต์</td><td>' + esc(thDay(x.date)) + '</td></tr>' +
             '<tr><td>ค่าประกัน</td><td>฿' + money(x.deposit) + '</td></tr>' +
             (x.deduct ? '<tr><td>ยอดคืนตั้งต้น</td><td>฿' + money(x.refund) + '</td></tr><tr><td>หักค่าประกัน</td><td style="color:var(--pl-bad)">−฿' + money(x.deduct) + '<br><small>' + esc(x.dedReason) + '</small></td></tr>' : '') +
@@ -158,22 +212,25 @@
             '<tr><td>หมายเหตุการเงิน</td><td>' + (noteInline(x) ? '<textarea rows="3" class="rf-in rf-note" data-k="note" placeholder="เช่น ค่าอาหารเช้า 1,100 ชำระแล้ว · หักค่าที่นอนเลอะสี 2,500 — แจ้งเจ้าของ/หัวหน้าแม่บ้าน/ผู้จัดการ">' + esc(noteVal(x)) + '</textarea>' : (x.admin.note ? esc(x.admin.note).replace(/\n/g, '<br>') : '-')) + '</td></tr></table>' +
             (x.status === 'ตีกลับ' ? '<div class="rf-err">↩ ตีกลับโดย ' + esc(x.back.by) + ': ' + esc(x.back.reason) + '</div>' : '') +
             '<div class="rf-hint">' + (x.admin.by ? '📤 การเงินส่งต่อโดย ' + esc(x.admin.by) : x.fin && x.fin.at ? '☑️ การเงินตรวจแล้วโดย ' + esc(x.fin.by) + ' · รอส่งต่อทั้งหมด' : '⏳ รอการเงินตรวจ') + '<br>' + rvLine('หัวหน้าแม่บ้าน', x.hk) + '<br>' + rvLine('ผู้จัดการ', x.mgr) +
-            (x.paid.by ? '<br>💸 โอนแล้วโดย ' + esc(x.paid.by) + ' · ' + esc(x.paid.at) : '') + '</div></div>';
+            (x.paid.by ? '<br>💸 โอนแล้วโดย ' + esc(x.paid.by) + ' · ' + esc(x.paid.at) + (x.paidAcct ? ' · จาก ' + esc(x.paidAcct) : '') : '') +
+            (x.co ? '<br>🏁 Check Out ระบบจอง: ' + esc(x.co) : '') + (x.slipUrl ? '<br><a href="' + esc(x.slipUrl) + '" target="_blank" rel="noopener">ดูสลิปโอนคืน</a>' : '') + '</div></div>';
+        if (coWait(x) && canFin()) h += '<div class="rf-box"><label style="font-size:15px">ยังไม่ได้ Check Out ในใบจอง</label><div class="rf-hint" style="margin-top:0">ระบบไม่ทำให้อัตโนมัติเพราะ: ' + esc(String(x.co).replace(/^รอแอดมิน:\s*/, '')) + '</div>' +
+            (x.bookingId ? '<button class="rf-btn pri block" data-act="coform" type="button">เปิดฟอร์ม Check Out (เติมวันที่ บัญชี ยอด สลิป ให้แล้ว)</button><div class="rf-hint">ตรวจ/แก้ยอดแล้วกด "บันทึกข้อมูล" ในฟอร์ม · แล้วกด New PDF Check Out ที่การ์ดใบจองเพื่อออกใบสรุป</div>' : '<div class="rf-hint">ไม่มี UID ใบจอง — หาใบจองเองแล้วกด Check Out</div>') + '</div>';
         if (x.status !== 'จ่ายแล้ว') {
             if (has('owner') && x.status === 'รอเจ้าของ') h += ownerBox(x);
             if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res) h += '<div class="rf-box"><label>ผู้จัดการตรวจภาพรวม</label><div class="rf-g2"><button class="rf-btn bad" data-act="mgr-no" type="button">✕ ไม่ยืนยัน</button><button class="rf-btn ok" data-act="mgr-ok" type="button">✓ ยืนยัน</button></div>' +
                 '<label>เหตุผล (บังคับเมื่อไม่ยืนยัน)</label><textarea rows="2" class="rf-reason"></textarea><div class="rf-err"></div></div>';
-            if (has('admin')) h += adminBox(x);
+            if (has('admin') || (has('owner') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ'))) h += adminBox(x);
             if (has('owner') && x.stuck.length && x.status !== 'รอเจ้าของ') h += proxyBox(x);
         }
         h += '<details class="rf-box"><summary>ประวัติ</summary><pre class="rf-log">' + esc(x.log) + '</pre></details>';
         $b.html(h);
     }
     // หมายเหตุแอดมิน: กรอบพิมพ์อยู่ใต้ UID ใบจอง (ตอนแอดมินตรวจ รอแอดมิน/ตีกลับ) · คนอื่น/หลังยืนยัน = แสดงข้อความ
-    function noteInline(x) { return has('admin') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ'); }
+    function noteInline(x) { return canFin() && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ'); }
     function noteVal(x) { return x.admin.note && x.admin.note.indexOf('อนุมัติแทน:') === 0 ? '' : (x.admin.note || ''); }
     function adminBox(x) {
-        var title = x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' ? 'การเงินตรวจ แก้ไข แล้วกด "บันทึก · ตรวจแล้ว"' : 'การเงินแก้ไข (แก้แล้วรายการกลับมารอการเงิน — ผลตรวจเดิมถูกล้าง ต้องส่งต่อใหม่)';
+        var title = (has('admin') ? '' : '⚡ เจ้าของทำแทนการเงิน: ') + (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' ? 'การเงินตรวจ แก้ไข แล้วกด "บันทึก · ตรวจแล้ว"' : 'การเงินแก้ไข (แก้แล้วรายการกลับมารอการเงิน — ผลตรวจเดิมถูกล้าง ต้องส่งต่อใหม่)');
         var on = !!x.deduct;
         return '<div class="rf-box"><label style="font-size:15px">' + title + '</label>' +
             '<label>ยอดคืนตั้งต้น (บาท)</label><input class="rf-in rf-calc" data-k="refund" inputmode="decimal" value="' + esc(x.refund) + '">' +
@@ -193,9 +250,30 @@
         var s = SLIP[x.id];
         return '<div class="rf-box"><label style="font-size:15px">โอนคืนลูกค้า แล้วแนบสลิป</label>' +
             copyRow('เลขบัญชี (' + esc(x.bank) + ')', String(x.account).replace(/\D/g, '')) + copyRow('ยอดเงิน' + (x.deduct ? ' (สุทธิ หักแล้ว ฿' + money(x.deduct) + ')' : ''), String(net(x)), '฿' + money(net(x))) + copyRow('ชื่อบัญชี', x.accName) +
+            '<label>คืนเงินผ่านบัญชี (บัญชีที่ใช้โอน)</label><select class="rf-in rf-acct" data-k="acct"><option value="">เลือกบัญชีคืนเงิน</option>' +
+            (DATA.banks || []).map(function (b) { return '<option' + (PAY.acct === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</select>' +
+            '<label>วันที่โอน</label><input type="date" class="rf-in rf-pdate" data-k="paydate" value="' + esc(PAY.date || today()) + '">' +
             '<label>สลิปโอน (1 รูป)</label><input type="file" accept="image/*" class="rf-file"><div class="rf-slip">' + (s ? '<img src="' + s + '" alt="สลิป">' : '') + '</div>' +
-            '<button class="rf-btn ok block" data-act="pay" type="button"' + (s ? '' : ' disabled') + '>ส่งสลิปเข้ากลุ่มทวงเงิน</button><div class="rf-err"></div>' +
-            '<div class="rf-hint">ระบบไม่เก็บรูปสลิป — ส่งเข้า Lark กลุ่มทวงเงินอย่างเดียว</div></div>';
+            '<button class="rf-btn ok block" data-act="pay" type="button"' + (s ? '' : ' disabled') + '>ส่งสลิป + Check Out</button><div class="rf-err"></div>' +
+            '<div class="rf-hint">ส่งเข้า Lark กลุ่มทวงเงิน + เก็บสลิปใน Drive + Check Out และออกใบสรุปในระบบจองให้อัตโนมัติ' + (x.deduct ? ' — <b>รายการนี้มีหักค่าประกัน: ระบบเตรียมข้อมูลรอไว้ ให้การเงินกด Check Out เอง</b>' : '') + ' (อาจใช้เวลา 20–30 วินาที)</div></div>';
+    }
+    function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date()); }
+    // ฟอร์ม Check Out ของระบบจอง (#withdrawal) เติมข้อมูลจากรายการที่จ่ายแล้วแต่รอแอดมิน
+    function coItem(uid) { var a = DATA ? DATA.items : []; for (var i = 0; i < a.length; i++) if (a[i].bookingId === uid && coWait(a[i])) return a[i]; return null; }
+    function fillCo(x) {
+        $('#pay_2222').prop('checked', true);
+        if (typeof window.typepay4 === 'function') window.typepay4('pay_2222');
+        var $f = $('#withdrawal');
+        $f.find('#paydate').val(x.paidDate || '');
+        var $pl = $f.find('#paylist');
+        if (x.paidAcct && !$pl.find('option').filter(function () { return this.value === x.paidAcct; }).length) $pl.append($('<option>').val(x.paidAcct).text(x.paidAcct + ' (ไม่อยู่ในรายการ)'));
+        $pl.val(x.paidAcct || '');
+        $f.find('#money').val(String(net(x)));
+        $f.find('#note').val('คืนเงินประกันผ่านโฟลว์อนุมัติ (' + x.id + ')' + (x.deduct ? ' · หักค่าประกัน ' + x.deduct + ': ' + x.dedReason : ''));
+        $f.find('.rf-coslip').remove();
+        if (x.slipUrl) $f.find('#slip').closest('.col-12').after('<div class="col-12 mb-1 rf-coslip"><input type="hidden" id="slipurl" value="' + esc(x.slipUrl) + '"><div class="rf-hint" style="margin:0 0 6px">ใช้สลิปที่เจ้าของแนบไว้ (ไม่ต้องอัปโหลดใหม่ · อัปโหลดรูปอื่น = ใช้รูปใหม่แทน)</div><img src="' + esc(x.slipUrl) + '" style="max-width:100%;max-height:260px;border-radius:12px"></div>');
+        $f.find('fieldset').first().find('.rf-coinfo').remove();
+        $f.find('fieldset').first().prepend('<div class="rf-coinfo rf-alert" style="background:var(--pl-blue)">คืนเงินประกันโฟลว์อนุมัติ · บ้าน ' + esc(x.house) + ' — ' + esc(String(x.co).replace(/^รอแอดมิน:\s*/, 'รอเพราะ ')) + '</div>');
     }
     function proxyBox(x) {
         var steps = [];
@@ -267,21 +345,22 @@
     function demo(opt, d) {
         var day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
         var base = function (id, h, st, extra) { return Object.assign({ id: id, date: day, house: h, customer: 'คุณทดสอบ ' + h, deposit: 3000, refund: 3000, bank: 'กสิกรไทย', account: '1234567890', accName: 'นายทดสอบ ใจดี', ciMethod: 'โอนคืน', coMethod: 'โอนโดยแอดมิน', hkNote: '', status: st,
-            admin: { by: '', at: '', note: '' }, hk: { res: '', reason: '', by: '', at: '' }, mgr: { res: '', reason: '', by: '', at: '' }, back: { by: '', reason: '' }, paid: { by: '', at: '' }, ver: '1', rver: '1', log: 'ระบบแม่บ้าน: สร้างรายการ', late: false, stuck: [] }, extra || {}); };
+            admin: { by: '', at: '', note: '' }, hk: { res: '', reason: '', by: '', at: '' }, mgr: { res: '', reason: '', by: '', at: '' }, back: { by: '', reason: '' }, paid: { by: '', at: '' }, created: day + ' 10:12', ver: '1', rver: '1', log: 'ระบบแม่บ้าน: สร้างรายการ', late: false, stuck: [] }, extra || {}); };
         if (!DEMO_ITEMS) DEMO_ITEMS = [
             base('D1', 'Bubble Sea', 'รอแอดมิน', { stuck: ['การเงิน'], late: true, deduct: 800, dedReason: 'ที่นอนเลอะสี ค่าซัก', net: 2200, fin: { by: 'อ้อน', at: day + ' 11:20' } }),
             base('D6', 'Sunsea', 'รอแอดมิน', { stuck: ['การเงิน'] }),
             base('D2', 'Pailay', 'รอตรวจ', { admin: { by: 'อ้อน', at: day + ' 13:10', note: '' }, hk: { res: 'ยืนยัน', by: 'หมวย', at: day + ' 13:20', reason: '' }, stuck: ['ผู้จัดการ'] }),
             base('D3', 'Sunrise', 'รอเจ้าของ', { refund: 2500, admin: { by: 'อ้อน', at: day + ' 13:05', note: 'หักแก้วแตก 500' }, hk: { res: 'ยืนยัน', by: 'หมวย', at: '', reason: '' }, mgr: { res: 'อนุมัติแทน', by: 'เมย์', at: '', reason: 'ปรางลา' }, stuck: ['เจ้าของ'] }),
             base('D4', 'Sea Time', 'ตีกลับ', { back: { by: 'ปราง (ผู้จัดการ)', reason: 'เลขบัญชีไม่ตรงกับชื่อ' }, stuck: ['การเงิน'] }),
-            base('D5', 'Viewlay', 'จ่ายแล้ว', { paid: { by: 'เมย์', at: day + ' 13:40' } }),
+            base('D5', 'Viewlay', 'จ่ายแล้ว', { paid: { by: 'เมย์', at: day + ' 13:40' }, paidAcct: 'KBank 111', co: 'อัตโนมัติ ' + day + ' 13:41 · ออกใบสรุปแล้ว' }),
+            base('D7', 'Pailay 2', 'จ่ายแล้ว', { bookingId: 'UIDDEMO', deduct: 500, dedReason: 'แก้วแตก', net: 2500, paid: { by: 'เมย์', at: day + ' 13:45' }, paidAcct: 'KBank 111', paidDate: day, slipUrl: 'https://lh3.googleusercontent.com/d/demo', co: 'รอแอดมิน: มีหักค่าประกัน 500 (แก้วแตก)' }),
         ];
         if (opt === 'rflist') {
             var roles = ['admin', 'mgr', 'owner'];
             var c = { admin: 0, mgr: 0, owner: 0, late: 0 };
             DEMO_ITEMS.forEach(function (x) { if (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ') c.admin++; if (x.status === 'รอตรวจ' && !x.mgr.res) c.mgr++; if (x.status === 'รอเจ้าของ') c.owner++; if (x.late) c.late++; });
             c.mine = c.admin + c.mgr + c.owner;
-            return { status: 'success', name: 'ทดลอง', roles: roles, items: DEMO_ITEMS, counts: c,
+            return { status: 'success', name: 'ทดลอง', roles: roles, items: DEMO_ITEMS, counts: c, banks: ['KBank 111', 'TTB 222'],
                 days: [{ date: day, houses: ['Bubble Sea', 'Sunsea', 'Sea Time', 'Pailay', 'Sunrise', 'Viewlay'], missing: ['Sunsea'], cash: [], waiting: [], unchecked: ['Sunsea', 'Sea Time'], pending: 3, sent: true, ready: false, why: 'แม่บ้านยังเช็กเอาต์ไม่ครบ: Sunsea', at: day + ' 11:42' }] };
         }
         return { status: 'success' };
@@ -389,6 +468,12 @@
             if (window.Swal) Swal.fire({ title: 'ส่งต่อทั้งหมด?', html: 'เช็กเอาต์ ' + esc(thDay(date)) + ' · ' + dd.pending + ' บ้าน<br>ส่งให้หัวหน้าแม่บ้าน + ผู้จัดการตรวจพร้อมกัน', showCancelButton: true, confirmButtonText: 'ส่งต่อ', cancelButtonText: 'ยกเลิก' }).then(function (r) { if (r.isConfirmed) go(); });
             else if (confirm('ส่งต่อทั้งหมด ' + dd.pending + ' บ้าน?')) go();
         });
+        d.on('click', 'main.refundflow [data-force]', function () {
+            var date = String($(this).data('force')), $box = $(this).closest('.rf-box'), reason = String($box.find('.rf-force-reason').val() || '').trim();
+            if (!reason) { $box.find('.rf-err').text('พิมพ์เหตุผลก่อน (แสดงในการ์ดกลุ่มทวงเงิน)'); return; }
+            act($(this), 'rfsendall', { date: date, force: '1', reason: reason }, 'ส่งต่อแทนแล้ว — แจ้งหัวหน้าแม่บ้าน + ผู้จัดการตรวจ');
+        });
+        d.on('click', 'main.refundflow .rf-trow[data-rf]', function () { CUR = $(this).data('rf'); VIEW = 'detail'; render(); window.scrollTo(0, 0); });
         d.on('click', 'main.refundflow [data-act="mgr-all"]', function () {
             var list = DATA.items.filter(function (x) { return mine(x) && x.status === 'รอตรวจ'; }), $btn = $(this);
             var go = function () {
@@ -424,7 +509,37 @@
         d.on('click', 'main.refundflow [data-act="pay"]', function () {
             var x = find(CUR); if (!x || !SLIP[x.id]) return;
             var $btn = $(this);
-            act($btn, 'rfpay', { id: x.id, ver: x.ver, slip: SLIP[x.id] }, 'ส่งสลิปเข้ากลุ่มทวงเงินแล้ว').then(function (ok) { if (ok) delete SLIP[x.id]; });
+            var acct = String($('main.refundflow .rf-acct').val() || ''), pd = String($('main.refundflow .rf-pdate').val() || '');
+            if (!acct) { $btn.closest('.rf-box').find('.rf-err').text('เลือกบัญชีที่ใช้โอนคืน'); return; }
+            $btn.closest('.rf-box').find('.rf-err').text('');
+            var $box = $btn.closest('.rf-box'), txt = $btn.text();
+            $box.find('button').prop('disabled', true); $btn.text('กำลังส่ง + Check Out… (20–30 วิ)');
+            call('rfpay', { id: x.id, ver: x.ver, slip: SLIP[x.id], acct: acct, paydate: pd }).then(function (r) {
+                if (!r || r.status !== 'success') { $box.find('.rf-err').text((r && r.message) || 'ไม่สำเร็จ'); $box.find('button').prop('disabled', false); $btn.text(txt); return; }
+                delete SLIP[x.id]; PAY = {};
+                var co = String(r.co || ''), auto = /^อัตโนมัติ/.test(co);
+                if (window.Swal) Swal.fire({ icon: auto ? 'success' : 'info', title: 'ส่งสลิปเข้ากลุ่มทวงเงินแล้ว', html: auto ? 'Check Out ในระบบจองให้อัตโนมัติแล้ว<br><small>' + esc(co) + '</small>' : 'ยังไม่ Check Out อัตโนมัติ — เตรียมข้อมูล+สลิปรอการเงินกดเอง<br><small>' + esc(co) + '</small>' });
+                else toast('ส่งแล้ว · ' + co);
+                BUSY = false; load(true);
+            }).catch(function () { $box.find('.rf-err').text('ติดต่อหลังบ้านไม่ได้ — โหลดหน้าใหม่ดูสถานะก่อนกดซ้ำ'); $box.find('button').prop('disabled', false); $btn.text(txt); });
         });
+        d.on('change', 'main.refundflow .rf-acct', function () { PAY.acct = this.value; });
+        d.on('change', 'main.refundflow .rf-pdate', function () { PAY.date = this.value; });
+        d.on('click', 'main.refundflow [data-act="coform"]', function () {
+            var x = find(CUR); if (!x || !x.bookingId) return;
+            $('.idlists').text(x.bookingId); $('#disval').val(String(x.refund || ''));
+            $('.backhome').data('target', '.checkout');
+            showhidepage('.withdrawal,nav');
+            fillCo(x); window.scrollTo(0, 0);
+        });
+        // กด Check Out ที่การ์ดใบจองเอง → ถ้าใบนี้มีรายการคืนเงินประกันที่รอแอดมิน = เติมให้
+        // script.js ปุ่ม .checkoutstatus เรียก stopPropagation → ดักแบบ capture แล้วรอให้ handler เดิมทำงานก่อน
+        document.addEventListener('click', function (e) {
+            if (!e.target.closest || !e.target.closest('.checkoutstatus')) return;
+            $('#withdrawal .rf-coinfo, #withdrawal .rf-coslip').remove();
+            setTimeout(function () { var x = coItem($.trim($('.idlists').first().text())); if (x) fillCo(x); }, 0);
+        }, true);
+        d.on('click', '#pay_1111, #pay_2222', function () { $('#withdrawal .rf-coslip').remove(); });
+        d.on('click', '#withdrawal .backhome', function () { $('#withdrawal .rf-coinfo, #withdrawal .rf-coslip').remove(); });
     });
 })();
