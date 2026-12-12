@@ -2,7 +2,7 @@
  * v2 (11 ธ.ค. 2569): รายการมาจากระบบแม่บ้านทีละหลังตอนแม่บ้านเช็กเอาต์ (ไม่ได้คืนเงินสด)
  * การเงิน (บทบาทเดิม แอดมิน): แก้ช่อง + ติ๊ก "หักค่าประกัน" (ยอด + หมายเหตุบังคับ → ยอดสุทธิ) → "บันทึก · ตรวจแล้ว" ทีละหลัง
  *   → "ส่งต่อทั้งหมด" ของวันนั้น (กดได้เมื่อเช็กเอาต์ครบทุกหลัง + ตรวจแล้วครบ · ส่งทีละหลังไม่ได้)
- * v2 ง: เจ้าของเลือก "คืนเงินผ่านบัญชี" + วันที่โอน + สลิป → หลังบ้าน Check Out + ใบสรุปอัตโนมัติ · ไม่เข้าเงื่อนไข (หักค่าประกัน/ยอดไม่ตรง/ไม่มี UID…)
+ * v2 ง: เจ้าของเลือก "คืนเงินผ่านบัญชี" + วันที่โอน + สลิป → หลังบ้าน Check Out อัตโนมัติ (ไม่ออกใบสรุป PDF ตั้งแต่ 12 ธ.ค. 2569) · ไม่เข้าเงื่อนไข (หักค่าประกัน/ยอดไม่ตรง/ไม่มี UID…)
  * เจ้าของ: ไทม์ไลน์ทุกหลังทุกขั้น (แม่บ้านเช็กเอาต์ → การเงินตรวจ → ส่งต่อ → หัวหน้าแม่บ้าน/ผู้จัดการ → เจ้าของโอน → Check Out ใบจอง) ในหน้ารายการ + รายละเอียด
  *   ทำแทนได้ทุกจุด: แก้/ตรวจแทนการเงิน · ส่งต่อทั้งหมดแทน (ข้ามเงื่อนไขเช็กเอาต์ไม่ครบได้ บังคับเหตุผล) · อนุมัติแทนรายหลัง · เปิดฟอร์ม Check Out
  *   = "รอแอดมิน" → การเงินกด "เปิดฟอร์ม Check Out" หรือกด Check Out ที่การ์ดใบจองเอง → ฟอร์มเติมวันที่/บัญชี/ยอด/หมายเหตุ/สลิปให้ (#slipurl) · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (หัวหน้าแม่บ้านตรวจในเว็บแม่บ้านพร้อมกัน)
@@ -129,7 +129,7 @@
             { l: 'ส่งต่อ (หัวหน้าแม่บ้าน + ผู้จัดการ)', s: sent ? (/อนุมัติแทน/.test(x.admin.by) ? 'proxy' : 'done') : finDone && st !== 'ตีกลับ' ? 'cur' : 'wait', t: sent ? who(x.admin.by, x.admin.at) : '' },
             rv('หัวหน้าแม่บ้านตรวจ', x.hk), rv('ผู้จัดการตรวจ', x.mgr),
             { l: 'เจ้าของโอน ฿' + money(net(x)), s: st === 'จ่ายแล้ว' ? 'done' : st === 'รอเจ้าของ' ? 'cur' : 'wait', t: x.paid.by ? who(x.paid.by, x.paid.at) + (x.paidAcct ? ' · จาก ' + x.paidAcct : '') : '' },
-            { l: 'Check Out + ใบสรุปในใบจอง', s: st !== 'จ่ายแล้ว' ? 'wait' : /^รอแอดมิน/.test(co) ? 'cur' : /^ข้าม/.test(co) ? 'skip' : 'done', t: co },
+            { l: 'Check Out ในใบจอง', s: st !== 'จ่ายแล้ว' ? 'wait' : /^รอแอดมิน/.test(co) ? 'cur' : /^ข้าม/.test(co) ? 'skip' : 'done', t: co },
         ];
     }
     function stepBar(x) { return '<div class="rf-st">' + steps(x).map(function (p) { return '<i class="' + p.s + '" title="' + esc(p.l) + '"></i>'; }).join('') + '</div>'; }
@@ -246,7 +246,7 @@
             '<label>วันที่โอน</label><input type="date" class="rf-in rf-pdate" data-k="paydate" value="' + esc(PAY.date || today()) + '">' +
             '<label>สลิปโอน (1 รูป)</label><input type="file" accept="image/*" class="rf-file"><div class="rf-slip">' + (s ? '<img src="' + s + '" alt="สลิป">' : '') + '</div>' +
             '<button class="rf-btn ok block" data-act="pay" type="button"' + (s ? '' : ' disabled') + '>ส่งสลิป + Check Out</button><div class="rf-err"></div>' +
-            '<div class="rf-hint">ส่งเข้า Lark กลุ่มทวงเงิน + เก็บสลิปใน Drive + Check Out และออกใบสรุปในระบบจองให้อัตโนมัติ' + (x.deduct ? ' — <b>รายการนี้มีหักค่าประกัน: ระบบเตรียมข้อมูลรอไว้ ให้การเงินกด Check Out เอง</b>' : '') + ' (อาจใช้เวลา 20–30 วินาที)</div></div>';
+            '<div class="rf-hint">ส่งเข้า Lark กลุ่มทวงเงิน + เก็บสลิปใน Drive + Check Out ในระบบจองให้อัตโนมัติ (ใบสรุป PDF กด New PDF Check Out เองถ้าต้องการ)' + (x.deduct ? ' — <b>รายการนี้มีหักค่าประกัน: ระบบเตรียมข้อมูลรอไว้ ให้การเงินกด Check Out เอง</b>' : '') + ' (อาจใช้เวลาสักครู่)</div></div>';
     }
     function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date()); }
     // ฟอร์ม Check Out ของระบบจอง (#withdrawal) เติมข้อมูลจากรายการที่จ่ายแล้วแต่รอแอดมิน
@@ -396,7 +396,7 @@
             base('D2', 'Pailay', 'รอตรวจ', { admin: { by: 'อ้อน', at: day + ' 13:10', note: '' }, hk: { res: 'ยืนยัน', by: 'หมวย', at: day + ' 13:20', reason: '' }, stuck: ['ผู้จัดการ'] }),
             base('D3', 'Sunrise', 'รอเจ้าของ', { refund: 2500, admin: { by: 'อ้อน', at: day + ' 13:05', note: 'หักแก้วแตก 500' }, hk: { res: 'ยืนยัน', by: 'หมวย', at: '', reason: '' }, mgr: { res: 'อนุมัติแทน', by: 'เมย์', at: '', reason: 'ปรางลา' }, stuck: ['เจ้าของ'] }),
             base('D4', 'Sea Time', 'ตีกลับ', { back: { by: 'ปราง (ผู้จัดการ)', reason: 'เลขบัญชีไม่ตรงกับชื่อ' }, stuck: ['การเงิน'] }),
-            base('D5', 'Viewlay', 'จ่ายแล้ว', { paid: { by: 'เมย์', at: day + ' 13:40' }, paidAcct: 'KBank 111', co: 'อัตโนมัติ ' + day + ' 13:41 · ออกใบสรุปแล้ว' }),
+            base('D5', 'Viewlay', 'จ่ายแล้ว', { paid: { by: 'เมย์', at: day + ' 13:40' }, paidAcct: 'KBank 111', co: 'อัตโนมัติ ' + day + ' 13:41 · ไม่ออกใบสรุป (กด New PDF Check Out เองถ้าต้องการ)' }),
             base('D7', 'Pailay 2', 'จ่ายแล้ว', { bookingId: 'UIDDEMO', deduct: 500, dedReason: 'แก้วแตก', net: 2500, paid: { by: 'เมย์', at: day + ' 13:45' }, paidAcct: 'KBank 111', paidDate: day, slipUrl: 'https://lh3.googleusercontent.com/d/demo', co: 'รอแอดมิน: มีหักค่าประกัน 500 (แก้วแตก)' }),
         ];
         if (opt === 'rflist') {
