@@ -151,6 +151,7 @@
         var my = DATA.items.filter(mine), lateOpen = DATA.items.filter(function (x) { return x.late; });
         var h = '<div class="rf-hint" style="margin-top:0">' + esc(DATA.name) + ' · ' + DATA.roles.map(function (r) { return ROLE_TH[r]; }).join(', ') + '</div>';
         if (has('owner') && lateOpen.length) h += '<div class="rf-alert">⚠️ เลย 14:00 ยังไม่ถึงขั้นเจ้าของ ' + lateOpen.length + ' บ้าน — ' + esc(lateOpen.map(function (x) { return x.house + ' (ติดที่ ' + x.stuck.join(' + ') + ')'; }).join(', ')) + '<br><small>เปิดรายการเพื่อ "อนุมัติแทน" หรือตามคนสำรอง</small></div>';
+        h += '<div class="rf-push"></div>';
         h += (DATA.days || []).map(dayLine).join('');
         var mgrMine = my.filter(function (x) { return x.status === 'รอตรวจ'; });
         if (has('mgr') && mgrMine.length > 1) h += '<button class="rf-btn ok block" data-act="mgr-all" type="button" style="margin-bottom:6px">✓ ยืนยันทั้งหมด ' + mgrMine.length + ' บ้าน (' + esc(mgrMine.map(function (x) { return x.house; }).join(', ')) + ')</button>';
@@ -158,6 +159,7 @@
         var rest = DATA.items.filter(function (x) { return !mine(x); });
         if (rest.length) h += '<div class="rf-sec">รายการทั้งหมด (จ่ายแล้วแสดง 7 วัน)</div>' + rest.map(card).join('');
         $b.html(h);
+        paintPush();
     }
     // ไทม์ไลน์ทุกหลังของวัน (ทุกบทบาท · รวมบ้านที่ยังไม่เช็กเอาต์/คืนเงินสด) · การเงิน = ส่งต่อทั้งหมด · เจ้าของ = ส่งต่อแทน/ข้ามเงื่อนไข
     function dayLine(d) {
@@ -321,6 +323,59 @@
         $one.prepend($chk).append($rf);
         $w.not($one).each(function () { var $x = $(this); $x.children().insertBefore($x); $x.remove(); });
     }
+    /* ---------- แจ้งเตือน Push (v2 ส่วน จ) — sw.js + /api/push (Vercel) · สมัคร = opt=rfpushsub ---------- */
+    var PUSH_SYNCED = false;
+    function pushOk() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+    function isIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+    function standalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+    function swReg() { return navigator.serviceWorker.register('/sw.js'); }
+    function b64key(s) { var p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+    function pushState() {
+        if (DEMO) return Promise.resolve('off');
+        if (!pushOk()) return Promise.resolve(isIos() && !standalone() ? 'ios' : 'no');
+        if (Notification.permission === 'denied') return Promise.resolve('denied');
+        return swReg().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) { return sub && Notification.permission === 'granted' ? 'on' : 'off'; }).catch(function () { return 'no'; });
+    }
+    function paintPush() {
+        pushState().then(function (st) {
+            var H = {
+                on: '<div class="rf-hint" style="margin:4px 0 0">🔔 แจ้งเตือนเปิดอยู่บนเครื่องนี้ · <a href="#" data-push="off">ปิด</a></div>',
+                off: '<div class="rf-box"><b>🔔 แจ้งเตือนเรื่องคืนเงินประกัน</b><div class="rf-hint" style="margin-top:2px">เด้งเตือนบนเครื่องนี้เมื่อมีงานของคุณ (บ้านเช็กเอาต์ · ส่งต่อ · รอโอน ฯลฯ)</div><button class="rf-btn pri block" data-push="on" type="button">เปิดแจ้งเตือนบนเครื่องนี้</button><div class="rf-err"></div></div>',
+                ios: '<div class="rf-box"><b>🔔 อยากได้แจ้งเตือนบน iPhone</b><div class="rf-hint" style="margin-top:2px">กดปุ่ม แชร์ (สี่เหลี่ยมลูกศรขึ้น) → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดเว็บจากไอคอน Pailay บนหน้าโฮม จะมีปุ่มเปิดแจ้งเตือนตรงนี้ (iOS 16.4 ขึ้นไป)</div></div>',
+                denied: '<div class="rf-hint" style="margin:4px 0 0;color:var(--pl-bad)">🔕 เครื่องนี้ปิดแจ้งเตือนของเว็บนี้ไว้ — เปิดได้ที่ ตั้งค่า → การแจ้งเตือน</div>',
+                no: '',
+            };
+            $('main.refundflow .rf-push').html(H[st] || '');
+            if (st === 'on' && !PUSH_SYNCED) { PUSH_SYNCED = true; pushSync(); }
+        });
+    }
+    function pushSync() {   // โหลดหน้าแต่ละครั้ง: อัปเดตชื่อ/บทบาทของเครื่องนี้ (เงียบ)
+        swReg().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) { if (sub) call('rfpushsub', { sub: JSON.stringify(sub), on: '1' }); }).catch(function () {});
+    }
+    function pushOn($btn) {
+        var $err = $btn.closest('.rf-box').find('.rf-err');
+        $btn.prop('disabled', true).text('กำลังเปิด…');
+        var fail = function (m) { $err.text(m); $btn.prop('disabled', false).text('เปิดแจ้งเตือนบนเครื่องนี้'); };
+        if (DEMO) { toast('(ทดลอง) เปิดแจ้งเตือนแล้ว'); return; }
+        Notification.requestPermission().then(function (perm) {   // iPhone: ต้องเรียกทันทีจากการกดปุ่ม
+            if (perm !== 'granted') throw new Error('ไม่ได้อนุญาตแจ้งเตือน');
+            return Promise.all([swReg(), fetch('/api/push').then(function (r) { return r.json(); })]);
+        }).then(function (a) {
+            if (!a[1] || !a[1].publicKey) throw new Error((a[1] && a[1].error) || 'ระบบแจ้งเตือนยังไม่พร้อม');
+            return navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(a[1].publicKey) }); });
+        }).then(function (sub) { return call('rfpushsub', { sub: JSON.stringify(sub), on: '1' }); })
+          .then(function (r) {
+              if (!r || r.status !== 'success') throw new Error((r && r.message) || 'บันทึกไม่สำเร็จ');
+              PUSH_SYNCED = true; toast(r.sent === false ? 'เปิดแล้ว แต่ส่งทดสอบไม่สำเร็จ: ' + (r.message || '') : 'เปิดแจ้งเตือนแล้ว — ควรเห็นแจ้งเตือนทดสอบ'); paintPush();
+          }).catch(function (e) { fail(String(e.message || e)); });
+    }
+    function pushOff() {
+        swReg().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+            if (!sub) return null;
+            var j = JSON.stringify(sub);
+            return sub.unsubscribe().then(function () { return call('rfpushsub', { sub: j, on: '0' }); });
+        }).then(function () { toast('ปิดแจ้งเตือนบนเครื่องนี้แล้ว'); paintPush(); }).catch(function () { paintPush(); });
+    }
     function hookLayout() { if (typeof window.plhCalLayout !== 'function' || window.plhCalLayout.rf) return; var prevLayout = window.plhCalLayout; window.plhCalLayout = function () { var r = prevLayout.apply(this, arguments); pairUp(); return r; }; window.plhCalLayout.rf = 1; }   // calstatus.js โหลดหลังไฟล์นี้ → ห่อตอนหน้าโหลดเสร็จ
     function open() {
         var $a = $('nav.navbar .navigate-button[data-target=".refundflow"]').first();
@@ -420,6 +475,16 @@
         hookLayout();
         ensure();
         var d = $(document);
+        if (pushOk() && !DEMO && allowed()) {
+            swReg().catch(function () {});
+            navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.pushOpen) { open(); BUSY = false; load(true); } });
+        }
+        if (/[?&]rf=1/.test(location.search)) {   // แตะแจ้งเตือน (เปิดแอปใหม่) → เข้าเมนูคืนเงินประกัน
+            try { history.replaceState(null, '', location.pathname); } catch (e) {}
+            var tries = 0, iv = setInterval(function () { if (++tries > 60) return clearInterval(iv); if (allowed() && $('nav.navbar').is(':visible')) { clearInterval(iv); open(); } }, 500);
+        }
+        d.on('click', 'main.refundflow [data-push="on"]', function () { pushOn($(this)); });
+        d.on('click', 'main.refundflow [data-push="off"]', function (e) { e.preventDefault(); pushOff(); });
         d.on('click', '[data-go-rf]', function (e) { e.preventDefault(); open(); });
         d.on('click', 'main.refundflow .rf-card', function () { CUR = $(this).data('rf'); VIEW = 'detail'; render(); window.scrollTo(0, 0); });
         d.on('click', 'main.refundflow .rf-back', function () { VIEW = 'list'; render(); });
