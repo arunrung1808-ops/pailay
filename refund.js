@@ -5,7 +5,7 @@
  * v2 ง: เจ้าของเลือก "คืนเงินผ่านบัญชี" + วันที่โอน + สลิป → หลังบ้าน Check Out อัตโนมัติ (ไม่ออกใบสรุป PDF ตั้งแต่ 12 ธ.ค. 2569) · ไม่เข้าเงื่อนไข (หักค่าประกัน/ยอดไม่ตรง/ไม่มี UID…)
  * เจ้าของ: ไทม์ไลน์ทุกหลังทุกขั้น (แม่บ้านเช็กเอาต์ → การเงินตรวจ → ส่งต่อ → หัวหน้าแม่บ้าน/ผู้จัดการ → เจ้าของโอน → Check Out ใบจอง) ในหน้ารายการ + รายละเอียด
  *   ทำแทนได้ทุกจุด: แก้/ตรวจแทนการเงิน · ส่งต่อทั้งหมดแทน (ข้ามเงื่อนไขเช็กเอาต์ไม่ครบได้ บังคับเหตุผล) · อนุมัติแทนรายหลัง · เปิดฟอร์ม Check Out
- *   = "รอแอดมิน" → การเงินกด "เปิดฟอร์ม Check Out" หรือกด Check Out ที่การ์ดใบจองเอง → ฟอร์มเติมวันที่/บัญชี/ยอด/หมายเหตุ/สลิปให้ (#slipurl) · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (หัวหน้าแม่บ้านตรวจในเว็บแม่บ้านพร้อมกัน)
+ *   = "รอแอดมิน" → การเงินกด "เปิดฟอร์ม Check Out" หรือกด Check Out ที่การ์ดใบจองเอง → ฟอร์มเติมวันที่/บัญชี/ยอด/หมายเหตุ/สลิปให้ (#slipurl) · ผู้จัดการ: ยืนยัน / ไม่ยืนยัน+เหตุผล (ตรวจหลังหัวหน้าแม่บ้านยืนยันในเว็บแม่บ้าน · ทีละขั้นตั้งแต่ 14 ธ.ค. 2569)
  * เจ้าของ: ปุ่มคัดลอก เลขบัญชี/ยอด/ชื่อ → แนบสลิป 1 รูป/บ้าน → ส่งเข้า Lark กลุ่มทวงเงิน · อนุมัติแทนขั้นที่ค้าง (บังคับเหตุผล)
  * เลย 14:00 ของวันรายการแต่ยังไม่ถึงรอเจ้าของ = ป้ายแดง "ติดที่ ..."
  * สิทธิ์ = คอลัมน์ "คืนประกัน" แท็บ userlogin · ใช้ PIN ตอนล็อกอินเว็บจอง (ดัก opt=loginpin แบบ expense.js) ขอ token 30 วันเอง · ล็อกอินด้วยชื่อผู้ใช้/รหัสผ่าน หรือ token หมด = ถาม PIN ในเมนูครั้งเดียว · ถอด = ลบ script นี้ใน index.html */
@@ -94,7 +94,7 @@
     function coWait(x) { return x.status === 'จ่ายแล้ว' && String(x.co || '').indexOf('รอแอดมิน') === 0; }
     function mine(x) {
         if (has('admin') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' || coWait(x))) return true;
-        if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res) return true;
+        if (has('mgr') && x.status === 'รอตรวจ' && x.hk.res && !x.mgr.res) return true;
         if (has('owner') && x.status === 'รอเจ้าของ') return true;
         return false;
     }
@@ -121,13 +121,13 @@
     function steps(x) {
         var st = x.status, sent = st !== 'รอแอดมิน' && st !== 'ตีกลับ', finDone = !!(x.fin && x.fin.at) || sent, past = st === 'รอเจ้าของ' || st === 'จ่ายแล้ว';
         var who = function (by, at) { return by ? by + (at ? ' · ' + hm(at) : '') : ''; };
-        var rv = function (l, v) { return { l: l, s: v.res === 'ไม่ยืนยัน' ? 'bad' : v.res === 'อนุมัติแทน' ? 'proxy' : v.res || past ? 'done' : st === 'รอตรวจ' ? 'cur' : 'wait', t: v.res ? v.res + ' · ' + who(v.by, v.at) + (v.reason ? ' — ' + v.reason : '') : '' }; };
+        var rv = function (l, v, ready) { return { l: l, s: v.res === 'ไม่ยืนยัน' ? 'bad' : v.res === 'อนุมัติแทน' ? 'proxy' : v.res || past ? 'done' : st === 'รอตรวจ' && ready ? 'cur' : 'wait', t: v.res ? v.res + ' · ' + who(v.by, v.at) + (v.reason ? ' — ' + v.reason : '') : '' }; };
         var co = String(x.co || '');
         return [
             { l: 'แม่บ้านเช็กเอาต์', s: 'done', t: x.created ? 'ส่งเข้าระบบ ' + hm(x.created) + (x.hkNote ? ' · ' + x.hkNote : '') : '' },
             { l: 'การเงินตรวจ', s: st === 'ตีกลับ' ? 'bad' : finDone ? 'done' : 'cur', t: st === 'ตีกลับ' ? 'ตีกลับโดย ' + x.back.by + ' — ' + x.back.reason : x.fin && x.fin.at ? who(x.fin.by, x.fin.at) + (x.deduct ? ' · หัก ฿' + money(x.deduct) + ' (' + x.dedReason + ')' : '') : '' },
-            { l: 'ส่งต่อ (หัวหน้าแม่บ้าน + ผู้จัดการ)', s: sent ? (/อนุมัติแทน/.test(x.admin.by) ? 'proxy' : 'done') : finDone && st !== 'ตีกลับ' ? 'cur' : 'wait', t: sent ? who(x.admin.by, x.admin.at) : '' },
-            rv('หัวหน้าแม่บ้านตรวจ', x.hk), rv('ผู้จัดการตรวจ', x.mgr),
+            { l: 'ส่งต่อหัวหน้าแม่บ้าน', s: sent ? (/อนุมัติแทน/.test(x.admin.by) ? 'proxy' : 'done') : finDone && st !== 'ตีกลับ' ? 'cur' : 'wait', t: sent ? who(x.admin.by, x.admin.at) : '' },
+            rv('หัวหน้าแม่บ้านตรวจ', x.hk, true), rv('ผู้จัดการตรวจ', x.mgr, !!x.hk.res),
             { l: 'เจ้าของโอน ฿' + money(net(x)), s: st === 'จ่ายแล้ว' ? 'done' : st === 'รอเจ้าของ' ? 'cur' : 'wait', t: x.paid.by ? who(x.paid.by, x.paid.at) + (x.paidAcct ? ' · จาก ' + x.paidAcct : '') : '' },
             { l: 'Check Out ในใบจอง', s: st !== 'จ่ายแล้ว' ? 'wait' : /^รอแอดมิน/.test(co) ? 'cur' : /^ข้าม/.test(co) ? 'skip' : 'done', t: co },
         ];
@@ -179,7 +179,7 @@
             h += '<div class="rf-hint">การเงินตรวจแล้ว ' + mine.filter(function (x) { return x.fin && x.fin.at; }).length + '/' + mine.length + ' · รวมยอดคืน ฿' + money(mine.reduce(function (t, x) { return t + net(x); }, 0)) + '</div>';
         }
         if (d.pending && has('admin') && !has('owner')) {
-            h += '<button class="rf-btn pri block" data-sendall="' + esc(d.date) + '" type="button"' + (d.ready ? '' : ' disabled') + '>ส่งต่อทั้งหมด ' + d.pending + ' บ้าน → หัวหน้าแม่บ้าน + ผู้จัดการ</button>' +
+            h += '<button class="rf-btn pri block" data-sendall="' + esc(d.date) + '" type="button"' + (d.ready ? '' : ' disabled') + '>ส่งต่อทั้งหมด ' + d.pending + ' บ้าน → หัวหน้าแม่บ้าน</button>' +
                 (d.ready ? '' : '<div class="rf-hint" style="color:var(--pl-bad)">ยังส่งต่อไม่ได้ — ' + esc(d.why) + '</div>');
         } else if (d.pending && has('owner')) {
             h += d.ready ? '<button class="rf-btn pri block" data-sendall="' + esc(d.date) + '" type="button">ส่งต่อทั้งหมด ' + d.pending + ' บ้าน (ทำแทนการเงิน)</button>'
@@ -210,7 +210,8 @@
             (x.bookingId ? '<button class="rf-btn pri block" data-act="coform" type="button">เปิดฟอร์ม Check Out (เติมวันที่ บัญชี ยอด สลิป ให้แล้ว)</button><div class="rf-hint">ตรวจ/แก้ยอดแล้วกด "บันทึกข้อมูล" ในฟอร์ม · แล้วกด New PDF Check Out ที่การ์ดใบจองเพื่อออกใบสรุป</div>' : '<div class="rf-hint">ไม่มี UID ใบจอง — หาใบจองเองแล้วกด Check Out</div>') + '</div>';
         if (x.status !== 'จ่ายแล้ว') {
             if (has('owner') && x.status === 'รอเจ้าของ') h += ownerBox(x);
-            if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res) h += '<div class="rf-box"><label>ผู้จัดการตรวจภาพรวม</label><div class="rf-g2"><button class="rf-btn bad" data-act="mgr-no" type="button">✕ ไม่ยืนยัน</button><button class="rf-btn ok" data-act="mgr-ok" type="button">✓ ยืนยัน</button></div>' +
+            if (has('mgr') && x.status === 'รอตรวจ' && !x.mgr.res && !x.hk.res) h += '<div class="rf-hint">⏳ รอหัวหน้าแม่บ้านตรวจก่อน แล้วผู้จัดการจึงยืนยันได้</div>';
+            if (has('mgr') && x.status === 'รอตรวจ' && x.hk.res && !x.mgr.res) h += '<div class="rf-box"><label>ผู้จัดการตรวจภาพรวม</label><div class="rf-g2"><button class="rf-btn bad" data-act="mgr-no" type="button">✕ ไม่ยืนยัน</button><button class="rf-btn ok" data-act="mgr-ok" type="button">✓ ยืนยัน</button></div>' +
                 '<label>เหตุผล (บังคับเมื่อไม่ยืนยัน)</label><textarea rows="2" class="rf-reason"></textarea><div class="rf-err"></div></div>';
             if (has('admin') || (has('owner') && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ'))) h += adminBox(x);
             if (has('owner') && x.stuck.length && x.status !== 'รอเจ้าของ') h += proxyBox(x);
@@ -269,7 +270,7 @@
     function proxyBox(x) {
         var steps = [];
         if (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ') steps.push(['admin', 'การเงิน']);
-        if (x.status === 'รอตรวจ') { if (!x.hk.res) steps.push(['hk', 'หัวหน้าแม่บ้าน']); if (!x.mgr.res) steps.push(['mgr', 'ผู้จัดการ']); }
+        if (x.status === 'รอตรวจ') { if (!x.hk.res) steps.push(['hk', 'หัวหน้าแม่บ้าน']); else if (!x.mgr.res) steps.push(['mgr', 'ผู้จัดการ']); }
         if (!steps.length) return '';
         return '<div class="rf-box' + (x.late ? ' late' : '') + '"><label style="font-size:15px">⚡ เจ้าของอนุมัติแทน (เมื่อคนในขั้นนั้นลา/หยุด)</label>' +
             '<label>เหตุผล (บังคับ — แสดงในข้อความกลุ่มทวงเงิน)</label><textarea rows="2" class="rf-proxy-reason"></textarea>' +
@@ -402,7 +403,7 @@
         if (opt === 'rflist') {
             var roles = ['admin', 'mgr', 'owner'];
             var c = { admin: 0, mgr: 0, owner: 0, late: 0 };
-            DEMO_ITEMS.forEach(function (x) { if (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ') c.admin++; if (x.status === 'รอตรวจ' && !x.mgr.res) c.mgr++; if (x.status === 'รอเจ้าของ') c.owner++; if (x.late) c.late++; });
+            DEMO_ITEMS.forEach(function (x) { if (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ') c.admin++; if (x.status === 'รอตรวจ' && x.hk.res && !x.mgr.res) c.mgr++; if (x.status === 'รอเจ้าของ') c.owner++; if (x.late) c.late++; });
             c.mine = c.admin + c.mgr + c.owner;
             return { status: 'success', name: 'ทดลอง', roles: roles, items: DEMO_ITEMS, counts: c, banks: ['KBank 111', 'TTB 222'],
                 days: [{ date: day, houses: ['Bubble Sea', 'Sunsea', 'Sea Time', 'Pailay', 'Sunrise', 'Viewlay'], missing: ['Sunsea'], cash: [], waiting: [], unchecked: ['Sunsea', 'Sea Time'], pending: 3, sent: true, ready: false, why: 'แม่บ้านยังเช็กเอาต์ไม่ครบ: Sunsea', at: day + ' 11:42' }] };
@@ -518,14 +519,14 @@
         d.on('click', 'main.refundflow [data-sendall]', function () {
             var date = String($(this).data('sendall')), $btn = $(this), dd = (DATA.days || []).filter(function (x) { return x.date === date; })[0];
             if (!dd || !dd.ready) return;
-            var go = function () { act($btn, 'rfsendall', { date: date }, 'ส่งต่อแล้ว — แจ้งหัวหน้าแม่บ้าน + ผู้จัดการตรวจ'); };
-            if (window.Swal) Swal.fire({ title: 'ส่งต่อทั้งหมด?', html: 'เช็กเอาต์ ' + esc(thDay(date)) + ' · ' + dd.pending + ' บ้าน<br>ส่งให้หัวหน้าแม่บ้าน + ผู้จัดการตรวจพร้อมกัน', showCancelButton: true, confirmButtonText: 'ส่งต่อ', cancelButtonText: 'ยกเลิก' }).then(function (r) { if (r.isConfirmed) go(); });
+            var go = function () { act($btn, 'rfsendall', { date: date }, 'ส่งต่อแล้ว — แจ้งหัวหน้าแม่บ้านตรวจ (แล้วผู้จัดการตรวจต่อ)'); };
+            if (window.Swal) Swal.fire({ title: 'ส่งต่อทั้งหมด?', html: 'เช็กเอาต์ ' + esc(thDay(date)) + ' · ' + dd.pending + ' บ้าน<br>หัวหน้าแม่บ้านตรวจก่อน แล้วผู้จัดการตรวจต่อ', showCancelButton: true, confirmButtonText: 'ส่งต่อ', cancelButtonText: 'ยกเลิก' }).then(function (r) { if (r.isConfirmed) go(); });
             else if (confirm('ส่งต่อทั้งหมด ' + dd.pending + ' บ้าน?')) go();
         });
         d.on('click', 'main.refundflow [data-force]', function () {
             var date = String($(this).data('force')), $box = $(this).closest('.rf-box'), reason = String($box.find('.rf-force-reason').val() || '').trim();
             if (!reason) { $box.find('.rf-err').text('พิมพ์เหตุผลก่อน (แสดงในการ์ดกลุ่มทวงเงิน)'); return; }
-            act($(this), 'rfsendall', { date: date, force: '1', reason: reason }, 'ส่งต่อแทนแล้ว — แจ้งหัวหน้าแม่บ้าน + ผู้จัดการตรวจ');
+            act($(this), 'rfsendall', { date: date, force: '1', reason: reason }, 'ส่งต่อแทนแล้ว — แจ้งหัวหน้าแม่บ้านตรวจ');
         });
         d.on('click', 'main.refundflow .rf-trow[data-rf]', function () { CUR = $(this).data('rf'); VIEW = 'detail'; render(); window.scrollTo(0, 0); });
         d.on('click', 'main.refundflow [data-act="mgr-all"]', function () {
