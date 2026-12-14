@@ -101,6 +101,7 @@
     function tag(x) {
         var t = '';
         if (x.late) t += '<span class="rf-tag r">เลย 14:00 · ติดที่ ' + esc(x.stuck.join(' + ')) + '</span>';
+        if (x.coIn) t += '<span class="rf-tag r">💰 โอนเข้าบัญชีบริษัท</span>';
         if (coWait(x)) return t + '<span class="rf-tag ok">จ่ายแล้ว</span><span class="rf-tag w">รอการเงินกด Check Out ในใบจอง</span>';
         if (x.status === 'จ่ายแล้ว') return t + '<span class="rf-tag ok">จ่ายแล้ว' + (/^อัตโนมัติ/.test(x.co || '') ? ' · Check Out อัตโนมัติ' : '') + '</span>';
         if (x.status === 'รอเจ้าของ') return t + '<span class="rf-tag i">รอเจ้าของโอน</span>';
@@ -108,6 +109,13 @@
         if (x.status === 'รอตรวจ') return t + '<span class="rf-tag w">รอตรวจ · ' + esc(x.stuck.join(' + ')) + '</span>';
         if (x.fin && x.fin.at && (x.status === 'รอแอดมิน')) return t + '<span class="rf-tag ok">☑️ การเงินตรวจแล้ว · รอส่งต่อ</span>';
         return t + '<span class="rf-tag w">' + esc(ST_TH[x.status] || x.status) + '</span>';
+    }
+    // 14 ธ.ค. 2569: ลูกค้าโอนเงินตอนเช็กอิน (รวมค่าประกัน) เข้าบัญชีบริษัท — ตัวแดง
+    function coInLine(x) {
+        if (!x.coIn) return '';
+        var c = x.coIn;
+        return '⚠️ ลูกค้าโอนเงินตอนเช็กอิน (รวมค่าประกัน) เข้าบัญชีบริษัท ' + esc((c.accts || []).join(', ')) + ' ฿' + money(c.amount) +
+            (c.total > c.amount ? ' (จากยอดเช็กอินทั้งหมด ฿' + money(c.total) + ')' : '');
     }
     function card(x) {
         var h = house(x.house);
@@ -201,6 +209,7 @@
             '<tr><td>ค่าประกัน</td><td>฿' + money(x.deposit) + '</td></tr>' +
             (x.deduct ? '<tr><td>ยอดคืนตั้งต้น</td><td>฿' + money(x.refund) + '</td></tr><tr><td>หักค่าประกัน</td><td style="color:var(--pl-bad)">−฿' + money(x.deduct) + '<br><small>' + esc(x.dedReason) + '</small></td></tr>' : '') +
             '<tr><td>' + (x.deduct ? 'ยอดคืนสุทธิ' : 'ยอดคืน') + '</td><td><b>฿' + money(net(x)) + '</b></td></tr>' +
+            (x.coIn ? '<tr><td colspan="2" style="color:var(--pl-bad,#d93025);font-weight:700;width:auto">' + coInLine(x) + '</td></tr>' : '') +
             '<tr><td>ธนาคาร</td><td>' + esc(x.bank || '-') + '</td></tr><tr><td>เลขบัญชี</td><td>' + esc(x.account || '-') + '</td></tr><tr><td>ชื่อบัญชี</td><td>' + esc(x.accName || '-') + '</td></tr>' +
             '<tr><td>ตอนเช็กอิน / เช็กเอาต์</td><td>' + esc(x.ciMethod || '-') + ' / ' + esc(x.coMethod || '-') + (x.hkNote ? '<br><small>แม่บ้าน: ' + esc(x.hkNote) + '</small>' : '') + '</td></tr>' +
             (x.bookingId ? '<tr><td>UID ใบจอง</td><td>' + esc(x.bookingId) + '</td></tr>' : '') +
@@ -241,6 +250,7 @@
     function ownerBox(x) {
         var s = SLIP[x.id];
         return '<div class="rf-box"><label style="font-size:15px">โอนคืนลูกค้า แล้วแนบสลิป</label>' +
+            (x.coIn ? '<div style="color:var(--pl-bad,#d93025);font-weight:700;margin:6px 0 10px">' + coInLine(x) + '</div>' : '') +
             copyRow('เลขบัญชี (' + esc(x.bank) + ')', String(x.account).replace(/\D/g, '')) + copyRow('ยอดเงิน' + (x.deduct ? ' (สุทธิ หักแล้ว ฿' + money(x.deduct) + ')' : ''), String(net(x)), '฿' + money(net(x))) + copyRow('ชื่อบัญชี', x.accName) +
             '<label>คืนเงินผ่านบัญชี (บัญชีที่ใช้โอน)</label><select class="rf-in rf-acct" data-k="acct"><option value="">เลือกบัญชีคืนเงิน</option>' +
             (DATA.banks || []).map(function (b) { return '<option' + (PAY.acct === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</select>' +
