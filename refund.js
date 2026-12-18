@@ -230,6 +230,29 @@
     // หมายเหตุแอดมิน: กรอบพิมพ์อยู่ใต้ UID ใบจอง (ตอนแอดมินตรวจ รอแอดมิน/ตีกลับ) · คนอื่น/หลังยืนยัน = แสดงข้อความ
     function noteInline(x) { return canFin() && (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ'); }
     function noteVal(x) { return x.admin.note && x.admin.note.indexOf('อนุมัติแทน:') === 0 ? '' : (x.admin.note || ''); }
+    // 18 ธ.ค. 2569: การเงินแก้เลขบัญชีแล้วไม่ได้กดบันทึก → ส่งต่อไปเจ้าของเป็นเลขเดิม (Bubble RF261218ed800)
+    // ฟอร์มการเงินต่างจากข้อมูลในระบบ = ยังไม่บันทึก → เตือนก่อนออก · โหลดอัตโนมัติ 2 นาทีไม่วาดทับ
+    function formVals() { var v = {}; $('main.refundflow .rf-in').each(function () { v[$(this).data('k')] = this.type === 'checkbox' ? (this.checked ? '1' : '') : String($(this).val() || '').trim(); }); return v; }
+    var FIN_K = ['refund', 'bank', 'account', 'accName', 'note', 'ded', 'dedAmt', 'dedReason'];
+    function finDirty() {
+        if (VIEW !== 'detail' || !$('main.refundflow').is(':visible')) return false;
+        var x = find(CUR); if (!x) return false;
+        var v = formVals(), base = { refund: x.refund, bank: x.bank, account: x.account, accName: x.accName, note: noteVal(x), ded: x.deduct ? '1' : '', dedAmt: x.deduct || '', dedReason: x.dedReason || '' };
+        var norm = function (k, val) {   // เทียบแบบเดียวกับที่หลังบ้านเก็บ (เลขบัญชี = ตัวเลขล้วน · ยอดเงิน = ตัวเลข) กันเตือนทั้งที่บันทึกแล้ว
+            val = String(val == null ? '' : val).trim();
+            if (k === 'account') return val.replace(/\D/g, '');
+            if (k === 'refund' || k === 'dedAmt') { var f = parseFloat(val.replace(/[,\s฿]/g, '')); return isNaN(f) || !f ? '' : String(f); }
+            return val;
+        };
+        return FIN_K.some(function (k) { return v[k] !== undefined && norm(k, v[k]) !== norm(k, base[k]); });
+    }
+    function leaveOk(go) {
+        if (!finDirty()) return go();
+        var msg = 'แก้ข้อมูลไว้แต่ยังไม่ได้กด "บันทึก" — ถ้าออกตอนนี้ สิ่งที่แก้ (เช่น เลขบัญชี) จะหาย และไม่ถูกส่งต่อ';
+        if (window.Swal) Swal.fire({ icon: 'warning', title: 'ยังไม่ได้บันทึก', html: msg, showCancelButton: true, confirmButtonText: 'ออกโดยไม่บันทึก', cancelButtonText: 'กลับไปบันทึก' }).then(function (r) { if (r.isConfirmed) go(); });
+        else if (confirm(msg + '\n\nออกโดยไม่บันทึก?')) go();
+    }
+    function paintDirty() { $('main.refundflow .rf-unsaved').toggle(finDirty()); }
     function adminBox(x) {
         var title = (has('admin') ? '' : '⚡ เจ้าของทำแทนการเงิน: ') + (x.status === 'รอแอดมิน' || x.status === 'ตีกลับ' ? 'การเงินตรวจ แก้ไข แล้วกด "บันทึก · ตรวจแล้ว"' : 'การเงินแก้ไข (แก้แล้วรายการกลับมารอการเงิน — ผลตรวจเดิมถูกล้าง ต้องส่งต่อใหม่)');
         var on = !!x.deduct;
@@ -243,6 +266,7 @@
             '<label>เลขบัญชี</label><input class="rf-in" data-k="account" inputmode="numeric" value="' + esc(x.account) + '">' +
             '<label>ชื่อบัญชี</label><input class="rf-in" data-k="accName" value="' + esc(x.accName) + '">' +
             (noteInline(x) ? '<div class="rf-hint">หมายเหตุการเงิน พิมพ์ในกรอบใต้ UID ใบจองด้านบน</div>' : '<label>หมายเหตุการเงิน</label><textarea rows="3" class="rf-in" data-k="note">' + esc(noteVal(x)) + '</textarea>') +
+            '<div class="rf-unsaved" style="display:none;color:var(--pl-bad);font-weight:600;margin-top:10px">⚠️ ยังไม่ได้บันทึก — กด "บันทึก" ก่อนออกจากหน้านี้</div>' +
             '<div class="rf-g2" style="margin-top:12px"><button class="rf-btn" data-act="save" type="button">บันทึก</button><button class="rf-btn pri" data-act="check" type="button">บันทึก · ตรวจแล้ว ✓</button></div><div class="rf-err"></div>' +
             '<div class="rf-hint">ตรวจแล้วครบทุกหลัง + แม่บ้านเช็กเอาต์ครบ → กด "ส่งต่อทั้งหมด" ที่หน้ารายการ (ส่งทีละหลังไม่ได้)</div></div>';
     }
@@ -295,7 +319,7 @@
             BUSY = false;
             if (!r || r.status !== 'success') { if (!quiet && r && r.code !== 'AUTH') $body().html('<div class="rf-empty" style="color:var(--pl-bad)">' + esc((r && r.message) || 'โหลดไม่สำเร็จ') + '</div>'); return; }
             DATA = r; badge(); homeCard();
-            if ($('main.refundflow').is(':visible')) render();
+            if ($('main.refundflow').is(':visible') && !finDirty()) render();   // กำลังแก้ฟอร์มการเงิน → ไม่วาดทับ
         }).catch(function () { BUSY = false; if (!quiet && !DATA) $body().html('<div class="rf-empty" style="color:var(--pl-bad)">ติดต่อหลังบ้านไม่ได้</div>'); });
     }
     function badge() {
@@ -498,8 +522,10 @@
         d.on('click', 'main.refundflow [data-push="off"]', function (e) { e.preventDefault(); pushOff(); });
         d.on('click', '[data-go-rf]', function (e) { e.preventDefault(); open(); });
         d.on('click', 'main.refundflow .rf-card', function () { CUR = $(this).data('rf'); VIEW = 'detail'; render(); window.scrollTo(0, 0); });
-        d.on('click', 'main.refundflow .rf-back', function () { VIEW = 'list'; render(); });
-        d.on('click', 'main.refundflow .rf-reload', function () { BUSY = false; load(false); });
+        d.on('click', 'main.refundflow .rf-back', function () { leaveOk(function () { VIEW = 'list'; render(); }); });
+        d.on('click', 'main.refundflow .rf-reload', function () { leaveOk(function () { BUSY = false; if (VIEW === 'detail') render(); load(false); }); });
+        d.on('input change', 'main.refundflow .rf-in', paintDirty);
+        window.addEventListener('beforeunload', function (e) { if (finDirty()) { e.preventDefault(); e.returnValue = ''; } });
         d.on('keydown', 'main.refundflow .rf-pin', function (e) { if (e.key === 'Enter') $('main.refundflow .rf-pin-go').trigger('click'); });
         d.on('click', 'main.refundflow .rf-pin-go', function () {
             var pin = String($('main.refundflow .rf-pin').val() || '').replace(/\D/g, ''), $b = $(this);
@@ -512,7 +538,6 @@
             }).catch(function () { $('main.refundflow .rf-err').text('ติดต่อหลังบ้านไม่ได้'); $b.prop('disabled', false).text('เข้าเมนู'); });
         });
         d.on('click', 'main.refundflow [data-copy]', function () { var v = String($(this).data('copy')); copyText(v).then(function () { toast('คัดลอกแล้ว: ' + v); }); });
-        function formVals() { var v = {}; $('main.refundflow .rf-in').each(function () { v[$(this).data('k')] = this.type === 'checkbox' ? (this.checked ? '1' : '') : String($(this).val() || '').trim(); }); return v; }
         d.on('change', 'main.refundflow .rf-dedon', function () { $('main.refundflow .rf-dedf').toggle(this.checked); $('main.refundflow .rf-calc').first().trigger('input'); });
         d.on('input', 'main.refundflow .rf-calc', function () {
             var v = formVals(), n = function (s) { var f = parseFloat(String(s || '').replace(/[,\s฿]/g, '')); return isNaN(f) ? 0 : f; };
