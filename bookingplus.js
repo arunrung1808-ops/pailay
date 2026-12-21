@@ -126,9 +126,10 @@
                     var transfer = c.querySelector('#pp-pay-2').checked, card = c.querySelector('#pp-pay-3').checked;
                     bs.style.display = transfer ? '' : 'none';
                     c.querySelector('.pp-sliplab').textContent = transfer ? 'สลิป *' : card ? 'สลิปเครื่องรูดบัตร *' : 'รูปเงินสด (ถ้ามี)';
-                    var cn = c.querySelector('.pp-cardnote'), m0 = num(c.querySelector('.pp-money').value), f0 = window.pailayCard ? window.pailayCard.fee(m0) : 0;
+                    var cn = c.querySelector('.pp-cardnote'), m0 = num(c.querySelector('.pp-money').value);
+                    if (card && !cn.querySelector('.card-rate')) cn.innerHTML = '💳 ค่าธรรมเนียม ' + window.pailayCard.rateInput(window.pailayCard.DEFAULT) + ' % = <b class="pp-fee"></b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b class="pp-tot"></b> · รอยอดเข้าบัญชีบริษัท';
                     cn.style.display = card ? '' : 'none';
-                    cn.innerHTML = card ? '💳 ค่าธรรมเนียม 3% = <b>' + money(f0) + '</b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b>' + money(m0 + f0) + '</b> · รอยอดเข้าบัญชีบริษัท' : '';
+                    if (card) { var r0 = cn.querySelector('.card-rate').value, f0 = window.pailayCard.fee(m0, r0); cn.querySelector('.pp-fee').textContent = money(f0); cn.querySelector('.pp-tot').textContent = money(m0 + f0); }
                     c.querySelector('.pp-hint').textContent = sel.value === PREPAY ? 'ยอดนี้จะหักออกจากยอดค้างจ่ายวันเข้าพัก · ออกใบจองใหม่ให้อัตโนมัติ' : 'ลงเป็นรายรับอย่างเดียว ไม่เปลี่ยนยอดค่าที่พัก';
                 };
                 c.addEventListener('change', sync); c.addEventListener('input', sync); sync();
@@ -148,6 +149,7 @@
                     var o = { idlists: uid, money: String(m), paydate: d, paylist: pay === 'โอนจ่าย' ? bk : (pay === 'card' ? window.pailayCard.ACC : ''), slip: slip, depositlist: cat, minusdeposit: '', addday: '', othermoney: '' };
                     if (pay === 'เงินสด') o.pay_111 = 'เงินสด'; else o.pay_222 = pay === 'card' ? window.pailayCard.MARK : 'โอนจ่าย';
                     if (cat === PREPAY) o.prepay = '1';
+                    if (pay === 'card') o.card_rate = String(window.pailayCard.okRate(c.querySelector('.pp-cardnote .card-rate').value));
                     return o;
                 });
             }

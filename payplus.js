@@ -16,23 +16,35 @@
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
     function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
     function api(opt, data) { return fetch(scriptUrl, { method: 'POST', body: new URLSearchParams(Object.assign({ opt: opt }, data || {})), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).then(function (r) { return r.json(); }); }
-    window.pailayCard = { MARK: MARK, ACC: ACC, fee: function (a) { return r2(num(a) * RATE); } };
+    function okRate(v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) || n < 0 || n > 10 ? RATE * 100 : n; }
+    // อัตราค่าธรรมเนียมบัตร (%) ปรับได้ตอนออกใบ · ไม่ส่ง = 3% · ช่องกรอก .card-rate ใช้ร่วมทุกจุด (ใบจอง/เพิ่มรายรับ/เช็คอิน/ใบรวม)
+    window.pailayCard = {
+        MARK: MARK, ACC: ACC, DEFAULT: RATE * 100, rate: RATE * 100,
+        fee: function (a, rate) { return r2(num(a) * okRate(rate == null ? window.pailayCard.rate : rate) / 100); },
+        okRate: okRate,
+        rateInput: function (val) { return '<input type="number" inputmode="decimal" step="0.1" min="0" max="10" class="form-control form-control-sm d-inline-block card-rate" style="width:78px" value="' + okRate(val == null ? window.pailayCard.rate : val) + '">'; }
+    };
     window.pailayVat = { calc: function (mode, base) { base = num(base); return mode === 'excl' ? r2(base * VAT) : mode === 'incl' ? r2(base * 7 / 107) : 0; } };
 
     /* ---------- บัตรเครดิต: ฟอร์มลงบันทึกการจอง ---------- */
     var CARD_BTN = '<div class="col-12 mb-1 card-pay-col"><input type="radio" class="btn-check" name="paytype" id="pay_card" autocomplete="off" placeholder="ช่องทางชำระเงิน" value="' + MARK + '">' +
-        '<label class="btn btn-outline-primary w-100" for="pay_card"><i class="bi bi-credit-card me-1"></i>บัตรเครดิต (รอยอดเข้า · ค่าธรรมเนียม 3%)</label></div>';
+        '<label class="btn btn-outline-primary w-100" for="pay_card"><i class="bi bi-credit-card me-1"></i>บัตรเครดิต (รอยอดเข้า · ค่าธรรมเนียมปรับได้)</label></div>';
     function cardOn() { return $('#pay_card').is(':checked'); }
     function cardNote() {
         var $t = $('#formpoolvilla .typepay');
         $t.find('.card-note').remove();
         if (!cardOn()) return;
-        var a = num($('#paytotal').val()), f = r2(a * RATE);
-        $t.append('<div class="col-12 mb-1 card-note"><div class="small p-2 rounded" style="background:rgba(13,110,253,.07)">💳 ค่าธรรมเนียมบัตร 3% = <b>' + money(f) + '</b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b>' + money(a + f) + '</b> บาท · ยอดเข้าบัญชีบริษัทกสิกร — บันทึกยอดเข้าที่เมนู "รอยอดบัตรเครดิต"</div></div>');
+        var a = num($('#paytotal').val()), f = window.pailayCard.fee(a);
+        $t.append('<div class="col-12 mb-1 card-note"><div class="small p-2 rounded" style="background:rgba(13,110,253,.07)">💳 ค่าธรรมเนียมบัตร ' + window.pailayCard.rateInput() + ' % = <b class="cn-fee">' + money(f) + '</b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b class="cn-tot">' + money(a + f) + '</b> บาท · ยอดเข้าบัญชีบริษัทกสิกร — บันทึกยอดเข้าที่เมนู "รอยอดบัตรเครดิต"</div></div>');
+    }
+    function cardNoteUpd() {
+        var a = num($('#paytotal').val()), f = window.pailayCard.fee(a);
+        $('#formpoolvilla .card-note .cn-fee').text(money(f)); $('#formpoolvilla .card-note .cn-tot').text(money(a + f));
     }
     function onCardClick() {
         if (typeof window.typepay === 'function') window.typepay('pay_2');
         $('#pay_card').prop('checked', true);
+        window.pailayCard.rate = window.pailayCard.DEFAULT; // เริ่ม 3% ทุกครั้งที่เลือกบัตร
         setTimeout(function () {
             var $pl = $('#paylist');
             if ($pl.length) {
@@ -68,7 +80,7 @@
             if (itemData) {
                 var card = !!itemData.pay_card;
                 delete itemData.pay_card;
-                if (card && !itemData.houseedit) { delete itemData.pay_1; itemData.pay_2 = MARK; itemData.paylist = ACC; }
+                if (card && !itemData.houseedit) { delete itemData.pay_1; itemData.pay_2 = MARK; itemData.paylist = ACC; itemData.card_rate = String(window.pailayCard.okRate(window.pailayCard.rate)); }
                 var m = vatMode(), base = r2(num(itemData.totalall) - num(itemData.totalhouse)), v = window.pailayVat.calc(m, base);
                 itemData.vat_mode = m; itemData.vat_base = String(base); itemData.vat_amount = String(v);
                 if (m === 'excl') { itemData.totalall = String(r2(num(itemData.totalall) + v)); itemData.overdue = String(r2(num(itemData.overdue) + v)); }
@@ -124,6 +136,7 @@
         $(document).on('click', '#pay_card', onCardClick);
         $(document).on('click', '#pay_1, #pay_2, #pay_ota, #pay_walkin', function () { setTimeout(function () { $('#formpoolvilla .card-note').remove(); $('label[for=slip]').text('อัพโหลดสลิปโอนเงิน'); }, 0); });
         $(document).on('input change', '#formpoolvilla #paytotal', cardNote);
+        $(document).on('input change', '#formpoolvilla .card-note .card-rate', function () { window.pailayCard.rate = window.pailayCard.okRate(this.value); cardNoteUpd(); });
         $(document).on('input change', '#bookinguser', function () { var ota = window.pailayOta && window.pailayOta.isOtaChannel($('#bookinguser').val()); $('#formpoolvilla .card-pay-col').toggle(!ota); });
         // VAT
         var $sum = $('#formpoolvilla .addpaytotal').closest('fieldset');

@@ -17,7 +17,7 @@
         '  <div class="cs-transfer border rounded p-2 mb-1" data-n="1"></div>' +
         '  <div class="cs-cardbox border rounded p-2 mb-1"><div class="small fw-bold mb-1">💳 บัตรเครดิต (รอยอดเข้า · บัญชีบริษัทกสิกร)</div>' +
         '    <div class="mb-1"><div class="form-floating"><input class="form-control cs-money cs-card" data-type="card" type="text" inputmode="decimal" placeholder="ยอดบัตร"><label>ยอดที่จ่ายด้วยบัตร (บาท) — ไม่มีเว้นว่าง</label></div></div>' +
-        '    <div class="small mb-1 cs-cardfee"></div>' +
+        '    <div class="small mb-1">ค่าธรรมเนียม <input type="number" inputmode="decimal" step="0.1" min="0" max="10" class="form-control form-control-sm d-inline-block card-rate cs-rate" style="width:78px" value="3"> % <span class="cs-cardfee"></span></div>' +
         '    <div><div class="form-floating"><input class="form-control cs-cardslip" type="file" accept="image/*" placeholder="สลิป"><label>สลิปเครื่องรูดบัตร</label></div></div></div>' +
         '  <div class="cs-transfer border rounded p-2 mb-1" data-n="2" style="display:none"></div>' +
         '  <button type="button" class="btn btn-outline-primary w-100 mb-1 cs-add2"><i class="bi bi-plus-circle me-1"></i>เพิ่มบัญชีรับเงินที่ 2</button>' +
@@ -47,8 +47,8 @@
         var total = 0;
         $panel().find('.cs-money:visible').each(function () { total += num(this.value); });
         var exp = expected();
-        var ca = num($panel().find('.cs-card').val()), cf = window.pailayCard ? window.pailayCard.fee(ca) : 0;
-        $panel().find('.cs-cardfee').html(ca > 0 ? 'ค่าธรรมเนียม 3% = <b>' + fmt(cf) + '</b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b>' + fmt(ca + cf) + '</b>' : '');
+        var ca = num($panel().find('.cs-card').val()), cr = $panel().find('.cs-rate').val(), cf = window.pailayCard ? window.pailayCard.fee(ca, cr) : 0;
+        $panel().find('.cs-cardfee').html(ca > 0 ? '= <b>' + fmt(cf) + '</b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b>' + fmt(ca + cf) + '</b>' : '');
         var ok = Math.abs(total - exp) < 0.01;
         $panel().find('.cs-sum')
             .toggleClass('alert-success', ok).toggleClass('alert-warning', !ok)
@@ -69,6 +69,7 @@
         var $p = $panel();
         $p.find('.cs-date').val('');
         $p.find('.cs-money').val('');
+        $p.find('.cs-rate').val(window.pailayCard ? window.pailayCard.DEFAULT : 3);
         $p.find('.cs-bank').val('');
         $p.find('.cs-slip, .cs-cardslip').val('');
         $p.find('.cs-transfer[data-n="2"]').hide();
@@ -124,7 +125,7 @@
         if (cardAmt > 0) {
             var cs = $p.find('.cs-cardslip')[0];
             if (!(cs.files && cs.files.length)) return Swal.fire({ icon: 'warning', title: 'กรุณาแนบสลิปเครื่องรูดบัตร', confirmButtonText: 'ตกลง' });
-            parts.push({ type: window.pailayCard.MARK, money: cardAmt, slip: await readFile(cs) });
+            parts.push({ type: window.pailayCard.MARK, money: cardAmt, slip: await readFile(cs), rate: String(window.pailayCard.okRate($p.find('.cs-rate').val())) });
         }
         if (!parts.length) return Swal.fire({ icon: 'warning', title: 'กรุณาใส่ยอดเงินอย่างน้อย 1 ช่องทาง', confirmButtonText: 'ตกลง' });
 
@@ -182,7 +183,7 @@
         $panel().find('.cs-transfer').each(function () { $(this).html(transferHtml(Number($(this).data('n')))); });
         $panel().hide();
 
-        $panel().on('input', '.cs-money', refreshSum);
+        $panel().on('input', '.cs-money, .cs-rate', refreshSum);
         $panel().on('click', '.cs-add2', function () {
             $panel().find('.cs-transfer[data-n="2"]').show();
             $(this).hide();

@@ -201,7 +201,12 @@
         $a.html(html);
         var al = $a.find('.g-al').map(function () { return num(this.value); }).get(), sumAl = al.reduce(function (a, b) { return a + b; }, 0);
         var cardOn = $p.find('input[name=g-pay]:checked').val() === 'card';
-        $p.find('.g-cardnote').toggle(cardOn).html(cardOn ? '💳 ค่าธรรมเนียมบัตร 3% = <b>' + money(window.pailayCard ? window.pailayCard.fee(dep) : 0) + '</b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b>' + money(dep + (window.pailayCard ? window.pailayCard.fee(dep) : 0)) + '</b> · ยอดเข้าบัญชีบริษัทกสิกร' : '');
+        var $cn = $p.find('.g-cardnote').toggle(cardOn);
+        if (cardOn && window.pailayCard) {
+            if (!$cn.find('.card-rate').length) $cn.html('💳 ค่าธรรมเนียมบัตร ' + window.pailayCard.rateInput(window.pailayCard.DEFAULT) + ' % = <b class="g-cfee"></b> บาท (ลูกค้าจ่ายเพิ่ม) · ยอดรูดรวม <b class="g-ctot"></b> · ยอดเข้าบัญชีบริษัทกสิกร');
+            var cf = window.pailayCard.fee(dep, $cn.find('.card-rate').val());
+            $cn.find('.g-cfee').text(money(cf)); $cn.find('.g-ctot').text(money(dep + cf));
+        }
         $p.find('.g-sum').html('ราคารวม <b>' + money(c.total) + '</b>' + (c.vat ? ' · ' + (c.vatMode === 'incl' ? '(รวม VAT 7% แล้ว ' : 'VAT 7% <b>') + money(c.vat) + (c.vatMode === 'incl' ? ')' : '</b>') : '') + ' · มัดจำ <b>' + money(dep) + '</b> · จ่ายวันเข้าพัก <b>' + money(c.total + c.vatAdd - dep) + '</b> · ค่าประกันรวม ' + c.hs.length + ' หลัง <b>' + money(c.ins) + '</b><br>' +
             'ราคาจ่ายวันเข้าพักรวมทั้งหมด <b class="fs-5">' + money(c.total + c.vatAdd - dep + c.ins) + '</b>' + (Math.abs(sumAl - dep) > 0.01 ? '<br><span class="text-danger">⚠️ ผลรวมที่แบ่ง ' + money(sumAl) + ' ไม่เท่ามัดจำ ' + money(dep) + '</span>' : ''));
         if (EDIT) {
@@ -360,6 +365,7 @@
                 f.houseedit = E.uid; f.house_from = E.orig.house; f.bookingnote = E.row[7] || f.bookingnote; f.note = E.row[27] || '';
                 f.paytotal = String(E.paid); f.overdue = String(Math.round((h.totalall - E.paid) * 100) / 100); f.paydate = ''; f.paylist = '';
             } else if (pay === 'เงินสด') f.pay_1 = 'เงินสด'; else f.pay_2 = pay === 'card' ? window.pailayCard.MARK : 'โอนจ่าย';
+            if (!E && pay === 'card') f.card_rate = String(window.pailayCard.okRate($p.find('.g-cardnote .card-rate').val()));
             if (isWalkin(ch)) f.comm_mode = ag ? 'agent' : 'admin';
             h.nights.forEach(function (v, k) { f['night_' + (k + 1)] = String(v); });
             if (per || i === 0) free.forEach(function (x) { if (x[1] > 0) { f['free_' + x[3]] = x[0]; f['free_price_' + x[3]] = String(x[1]); } }); // ของแถมลงใบจองแต่ละหลัง (แม่บ้านเห็น) · รวมทั้งกลุ่ม = ลงหลังแรก
@@ -554,6 +560,7 @@
         $p.on('change', 'input[name=g-pay]', msSync);
         $p.on('input change', '.h-night, .h-bedb, .h-petb, .h-ins, .g-deposit, .g-pkg-total, .g-pkg-on', function () { if (!$(this).hasClass('g-al')) allocDirty = false; recalc(); });
         $p.on('input', '.g-al', function () { allocDirty = true; recalc(); });
+        $p.on('input change', '.g-cardnote .card-rate', recalc);
         $p.on('change', '.g-pkg-on', function () { $p.find('.g-pkg').toggle(this.checked); });
         $p.on('change', '.g-comp-on', function () { $p.find('.g-comp').toggle(this.checked); });
         $p.on('change', '.g-channel, input[name=g-mode]', syncComm);
