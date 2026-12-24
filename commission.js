@@ -392,6 +392,7 @@
       return 'กรุณากรอกข้อความลงตารางนายหน้า';
     }
 
+    if (kind === 'pool' && typeof window.pailayFreeVip === 'function' && window.pailayFreeVip()) return ''; // Free VIP: ไม่มีค่าคอม (freevip.js)
     if (!boxActive(kind)) return '';
 
     var g = cleanNum(field(kind, 'g').val());
@@ -414,7 +415,7 @@
       cal = calActive() ? { cal_enabled: '1', cal_text: String(calInput().val() || '').trim() }
                         : { cal_enabled: '0' };
     }
-    if (!boxActive(kind)) return Object.assign({ comm_enabled: '0' }, cal);
+    if (!boxActive(kind) || (kind === 'pool' && typeof window.pailayFreeVip === 'function' && window.pailayFreeVip())) return Object.assign({ comm_enabled: '0' }, cal);
     var agent = isAgent(channelVal(kind));
     return Object.assign(cal, {
       comm_enabled: '1',
