@@ -127,10 +127,12 @@
             if (!(cs.files && cs.files.length)) return Swal.fire({ icon: 'warning', title: 'กรุณาแนบสลิปเครื่องรูดบัตร', confirmButtonText: 'ตกลง' });
             parts.push({ type: window.pailayCard.MARK, money: cardAmt, slip: await readFile(cs), rate: String(window.pailayCard.okRate($p.find('.cs-rate').val())) });
         }
-        if (!parts.length) return Swal.fire({ icon: 'warning', title: 'กรุณาใส่ยอดเงินอย่างน้อย 1 ช่องทาง', confirmButtonText: 'ตกลง' });
+        // 30 ธ.ค. 2569 ใบยอดรวม 0 (เช่น Free VIP): เช็คอินยอด 0 ได้ ไม่ต้องใส่ช่องทางเงิน
+        var zero = !parts.length && expected() <= 0;
+        if (!parts.length && !zero) return Swal.fire({ icon: 'warning', title: 'กรุณาใส่ยอดเงินอย่างน้อย 1 ช่องทาง', confirmButtonText: 'ตกลง' });
 
         var total = parts.reduce(function (s, p) { return s + p.money; }, 0);
-        if (Math.abs(total - expected()) >= 0.01) {
+        if (!zero && Math.abs(total - expected()) >= 0.01) {
             var r = await Swal.fire({
                 icon: 'warning',
                 title: 'ยอดรับไม่เท่ายอดรวมทั้งสิ้น',
@@ -150,6 +152,7 @@
                 opt: 'savecheckinsplit',
                 idlists: uid,
                 paydate: paydate,
+                zero: zero ? '1' : '',
                 parts: JSON.stringify(parts)
             }),
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
