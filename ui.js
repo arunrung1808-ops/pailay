@@ -155,7 +155,6 @@
             '<button data-go=".checkin"><span><i class="bi bi-box-arrow-in-right"></i></span>Check In</button>' +
             '<button data-go=".staying"><span><i class="bi bi-moon-stars"></i></span>ระหว่างพัก</button>' +
             '<button data-go=".checkout"><span><i class="bi bi-box-arrow-right"></i></span>Check Out</button>' +
-            '<button data-go=".plexpense"><span><i class="bi bi-wallet2"></i></span>รายจ่าย/ค่าแรง</button>' +
             '<button data-sheet="menu"><span><i class="bi bi-grid"></i></span>เพิ่มเติม</button></div>';
         var list = c.lateIn.map(function (b) { return itemHtml(b, '<span class="plh-tag t">เลยวันเข้า</span>'); })
             .concat(c.inToday.map(function (b) { return itemHtml(b, '<span class="plh-tag w">วันนี้</span>'); }))
